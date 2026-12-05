@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, StyleSheet, Text, View } from 'react-native';
+import { Alert, Button, Platform, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Session } from '@supabase/supabase-js';
+import * as Notifications from 'expo-notifications';
 import { supabase } from './src/lib/supabase';
 import { syncRecurring } from './src/lib/recurring';
 import { AppLockProvider } from './src/lib/AppLock';
@@ -10,6 +11,17 @@ import { DisplayCurrencyProvider } from './src/components/DisplayCurrency';
 import { ToastProvider } from './src/components/ToastProvider';
 import AuthScreen from './src/screens/AuthScreen';
 import AppTabs from './src/navigation/AppTabs';
+
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 const styles = StyleSheet.create({
   initContainer: {

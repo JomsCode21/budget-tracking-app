@@ -10,6 +10,7 @@ Budgetora is a personal finance and work-hours tracker built with Expo, React Na
 - Create savings goals and record deposits or withdrawals.
 - Manage cash, bank, and e-wallet accounts.
 - Schedule weekly or monthly recurring transactions.
+- Receive local reminders at 9:00 AM the day before and on each due date (iOS/Android; notification permission required).
 - Configure currencies and view converted totals.
 - Track work hours, breaks, lateness, and overtime with DTR summaries.
 - Protect the app with fingerprint authentication or a device PIN.

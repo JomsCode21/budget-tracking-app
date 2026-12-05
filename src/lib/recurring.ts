@@ -4,7 +4,7 @@ import { scheduleReminders } from './reminders';
 import { RecurringRule } from '../types';
 
 // Creates every transaction that has come due, then moves next_due forward.
-export async function processDueRules() {
+export async function processDueRules(): Promise<RecurringRule[]> {
   const today = todayLocal();
   const { data, error } = await supabase
     .from('recurring_rules')
@@ -15,10 +15,12 @@ export async function processDueRules() {
   if (error) throw new Error(`Could not load recurring items: ${error.message}`);
   if (!data) throw new Error('Could not load recurring items.');
 
+  const dueTodayRules: RecurringRule[] = [];
   for (const r of data as RecurringRule[]) {
     const rows = [];
     let due = r.next_due;
     let guard = 0;
+    let includesToday = false;
     while (due <= today && guard < 366) {
       rows.push({
         account_id: r.account_id,
@@ -29,6 +31,7 @@ export async function processDueRules() {
         occurred_on: due,
         recurring_rule_id: r.id,
       });
+      if (due === today) includesToday = true;
       due = nextOccurrence(due, r.frequency, r.anchor_day);
       guard++;
     }
@@ -46,16 +49,18 @@ export async function processDueRules() {
     if (updated.error) {
       throw new Error(`Transactions were created, but "${r.name}" could not be rescheduled: ${updated.error.message}`);
     }
+    if (includesToday) dueTodayRules.push(r);
   }
+  return dueTodayRules;
 }
 
-export async function syncRecurring() {
-  await processDueRules();
+export async function syncRecurring(): Promise<boolean> {
+  const dueTodayRules = await processDueRules();
   const { data, error } = await supabase
     .from('recurring_rules')
     .select('*')
     .eq('active', true)
     .is('deleted_at', null);
   if (error) throw new Error(`Could not load recurring items for reminders: ${error.message}`);
-  await scheduleReminders((data ?? []) as RecurringRule[]);
+  return scheduleReminders((data ?? []) as RecurringRule[], dueTodayRules);
 }
