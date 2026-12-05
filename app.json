@@ -26,6 +26,12 @@
     "plugins": [
       "expo-status-bar",
       "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
       "expo-secure-store",
       "expo-font",
       "@react-native-community/datetimepicker",

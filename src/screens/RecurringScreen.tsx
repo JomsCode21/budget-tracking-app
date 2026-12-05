@@ -85,7 +85,13 @@ export default function RecurringScreen() {
     if (error) return Alert.alert('Save failed', error.message);
     setShow(false);
     try {
-      await syncRecurring();
+      const remindersEnabled = await syncRecurring();
+      if (!remindersEnabled) {
+        Alert.alert(
+          'Reminders unavailable',
+          'Enable notifications in your device settings, or use the iOS/Android app, to receive recurring reminders.',
+        );
+      }
     } catch (e: unknown) {
       Alert.alert('Sync failed', e instanceof Error ? e.message : String(e));
     }
@@ -109,7 +115,13 @@ export default function RecurringScreen() {
       .eq('id', r.id);
     if (error) return Alert.alert('Update failed', error.message);
     try {
-      await syncRecurring();
+      const remindersEnabled = await syncRecurring();
+      if (value && !remindersEnabled) {
+        Alert.alert(
+          'Reminders unavailable',
+          'Enable notifications in your device settings, or use the iOS/Android app, to receive recurring reminders.',
+        );
+      }
     } catch (e: unknown) {
       Alert.alert('Sync failed', e instanceof Error ? e.message : String(e));
     }
