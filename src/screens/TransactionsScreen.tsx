@@ -19,6 +19,7 @@ export default function TransactionsScreen() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [cur, setCur] = useState<CurrencyInfo>({ base: 'PHP', rates: {} });
   const [showAdd, setShowAdd] = useState(false);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
@@ -39,27 +40,31 @@ export default function TransactionsScreen() {
   });
 
   const load = useCallback(async () => {
-    await ensureDefaultCategories();
-    const start = monthStart(ym.y, ym.m);
-    const end = nextMonth(ym.y, ym.m);
-    const [tx, acc, cat] = await Promise.all([
-      supabase
-        .from('transactions')
-        .select('*, categories(name), accounts(name, currency)')
-        .is('deleted_at', null)
-        .gte('occurred_on', start)
-        .lt('occurred_on', monthStart(end.y, end.m))
-        .order('occurred_on', { ascending: false })
-        .order('created_at', { ascending: false }),
-      supabase.from('accounts').select('*').is('deleted_at', null).order('created_at'),
-      supabase.from('categories').select('*').is('deleted_at', null).order('name'),
-    ]);
-    const err = tx.error || acc.error || cat.error;
-    if (err) return Alert.alert('Load failed', err.message);
-    setTransactions(tx.data as unknown as Transaction[]);
-    setAccounts(acc.data as Account[]);
-    setCategories(cat.data as Category[]);
-    setCur(await loadCurrency());
+    try {
+      await ensureDefaultCategories();
+      const start = monthStart(ym.y, ym.m);
+      const end = nextMonth(ym.y, ym.m);
+      const [tx, acc, cat] = await Promise.all([
+        supabase
+          .from('transactions')
+          .select('*, categories(name), accounts(name, currency)')
+          .is('deleted_at', null)
+          .gte('occurred_on', start)
+          .lt('occurred_on', monthStart(end.y, end.m))
+          .order('occurred_on', { ascending: false })
+          .order('created_at', { ascending: false }),
+        supabase.from('accounts').select('*').is('deleted_at', null).order('created_at'),
+        supabase.from('categories').select('*').is('deleted_at', null).order('name'),
+      ]);
+      const err = tx.error || acc.error || cat.error;
+      if (err) return Alert.alert('Load failed', err.message);
+      setTransactions(tx.data as unknown as Transaction[]);
+      setAccounts(acc.data as Account[]);
+      setCategories(cat.data as Category[]);
+      setCur(await loadCurrency());
+    } finally {
+      setInitialLoading(false);
+    }
   }, [ym]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -130,41 +135,63 @@ export default function TransactionsScreen() {
           </AnimatedPressable>
         </View>
 
-        <Animated.View style={[s.summaryCard, {
-          opacity: introProgress,
-          transform: [{
-            translateY: introProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
-          }],
-        }]}>
-          <View style={s.summaryHeading}>
-            <Text style={s.summaryLabel}>NET THIS PERIOD</Text>
-            <CurrencySelector />
-          </View>
-          <Text style={[s.netAmount, totals.net < 0 && s.negativeAmount]}>
-            {totals.net < 0 ? '-' : ''}{formatMoney(totals.net, displayCurrency)}
-          </Text>
-          <View style={s.summaryDivider} />
-          <View style={s.totals}>
-            <View style={s.totalBlock}>
-              <View style={[s.totalIcon, s.incomeIcon]}>
-                <Ionicons name="arrow-down" size={15} color="#16845A" />
-              </View>
-              <View>
-                <Text style={s.sub}>Income</Text>
-                <Text style={[s.num, s.incomeText]}>{formatMoney(totals.income, displayCurrency)}</Text>
-              </View>
+        {initialLoading ? (
+          <View style={[s.summaryCard, s.summarySkeleton]} accessibilityLabel="Loading transaction summary">
+            <View style={s.summaryHeading}>
+              <View style={[s.skeletonBar, s.skeletonOnDark, s.skeletonSummaryLabel]} />
+              <View style={[s.skeletonBar, s.skeletonOnDark, s.skeletonCurrency]} />
             </View>
-            <View style={s.totalBlock}>
-              <View style={[s.totalIcon, s.expenseIcon]}>
-                <Ionicons name="arrow-up" size={15} color="#D45B55" />
-              </View>
-              <View>
-                <Text style={s.sub}>Expenses</Text>
-                <Text style={[s.num, s.expenseText]}>{formatMoney(totals.expense, displayCurrency)}</Text>
-              </View>
+            <View style={[s.skeletonBar, s.skeletonOnDark, s.skeletonNetAmount]} />
+            <View style={s.summaryDivider} />
+            <View style={s.totals}>
+              {[0, 1].map((item) => (
+                <View key={item} style={s.totalBlock}>
+                  <View style={[s.skeletonCircle, s.skeletonTotalIcon]} />
+                  <View>
+                    <View style={[s.skeletonBar, s.skeletonOnDark, s.skeletonTotalLabel]} />
+                    <View style={[s.skeletonBar, s.skeletonOnDark, s.skeletonTotalAmount]} />
+                  </View>
+                </View>
+              ))}
             </View>
           </View>
-        </Animated.View>
+        ) : (
+          <Animated.View style={[s.summaryCard, {
+            opacity: introProgress,
+            transform: [{
+              translateY: introProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
+            }],
+          }]}>
+            <View style={s.summaryHeading}>
+              <Text style={s.summaryLabel}>NET THIS PERIOD</Text>
+              <CurrencySelector />
+            </View>
+            <Text style={[s.netAmount, totals.net < 0 && s.negativeAmount]}>
+              {totals.net < 0 ? '-' : ''}{formatMoney(totals.net, displayCurrency)}
+            </Text>
+            <View style={s.summaryDivider} />
+            <View style={s.totals}>
+              <View style={s.totalBlock}>
+                <View style={[s.totalIcon, s.incomeIcon]}>
+                  <Ionicons name="arrow-down" size={15} color="#16845A" />
+                </View>
+                <View>
+                  <Text style={s.sub}>Income</Text>
+                  <Text style={[s.num, s.incomeText]}>{formatMoney(totals.income, displayCurrency)}</Text>
+                </View>
+              </View>
+              <View style={s.totalBlock}>
+                <View style={[s.totalIcon, s.expenseIcon]}>
+                  <Ionicons name="arrow-up" size={15} color="#D45B55" />
+                </View>
+                <View>
+                  <Text style={s.sub}>Expenses</Text>
+                  <Text style={[s.num, s.expenseText]}>{formatMoney(totals.expense, displayCurrency)}</Text>
+                </View>
+              </View>
+            </View>
+          </Animated.View>
+        )}
 
         <View style={s.monthSelector}>
           <AnimatedPressable
@@ -200,57 +227,79 @@ export default function TransactionsScreen() {
 
         <View style={s.listHeader}>
           <Text style={s.sectionTitle}>Recent activity</Text>
-          <Text style={s.count}>{transactions.length} {transactions.length === 1 ? 'entry' : 'entries'}</Text>
+          {initialLoading ? (
+            <View style={[s.skeletonBar, s.skeletonCount]} />
+          ) : (
+            <Text style={s.count}>{transactions.length} {transactions.length === 1 ? 'entry' : 'entries'}</Text>
+          )}
         </View>
 
-        <FlatList
-          style={s.list}
-          contentContainerStyle={transactions.length === 0 ? s.emptyList : undefined}
-          data={transactions}
-          keyExtractor={(t) => t.id}
-          renderItem={({ item }) => {
-            const isIncome = item.kind === 'income';
-            return (
-              <SwipeableDeleteRow onDelete={() => deleteTransaction(item)} label="Delete">
-                <Pressable accessibilityRole="button"
-                  accessibilityLabel={`${item.categories?.name ?? 'Uncategorized'}, ${isIncome ? 'income' : 'expense'}`}>
-                  <View style={s.item}>
-                  <View style={[s.categoryIcon, isIncome ? s.incomeIcon : s.expenseIcon]}>
-                    <Ionicons name={isIncome ? 'arrow-down' : 'arrow-up'} size={18}
-                      color={isIncome ? '#16845A' : '#D45B55'} />
-                  </View>
-                  <View style={s.itemInfo}>
-                    <Text style={s.itemTitle}>{item.categories?.name ?? 'Uncategorized'}</Text>
-                    <Text style={s.sub} numberOfLines={1}>
-                      {item.accounts?.name ?? 'Unknown account'} · {item.occurred_on}
-                    </Text>
-                    {item.note ? <Text style={s.note} numberOfLines={1}>{item.note}</Text> : null}
-                  </View>
-                  <View style={s.amountBlock}>
-                    <Text style={[s.amount, isIncome ? s.incomeText : s.expenseText]}>
-                      {isIncome ? '+' : '-'}{formatMoney(
-                        convertToCurrency(Number(item.amount), item.accounts?.currency, displayCurrency, cur),
-                        displayCurrency,
-                      )}
-                    </Text>
-                    <Text style={s.currencyCode}>{displayCurrency}</Text>
-                  </View>
-                  </View>
-                </Pressable>
-              </SwipeableDeleteRow>
-            );
-          }}
-          ListEmptyComponent={
-            <View style={s.emptyState}>
-              <View style={s.emptyIcon}><Ionicons name="receipt-outline" size={26} color="#5865D9" /></View>
-              <Text style={s.emptyTitle}>No transactions yet</Text>
-              <Text style={s.emptyText}>Add your first expense or income to start seeing your money story here.</Text>
-              <AnimatedPressable onPress={openAdd} style={s.emptyAction} accessibilityRole="button">
-                <Text style={s.emptyActionText}>Add your first transaction</Text>
-              </AnimatedPressable>
-            </View>
-          }
-        />
+        {initialLoading ? (
+          <View style={s.skeletonList} accessibilityLabel="Loading transactions">
+            {[0, 1, 2, 3].map((item) => (
+              <View key={item} style={[s.item, s.skeletonTransaction]}>
+                <View style={[s.skeletonCircle, s.skeletonCategoryIcon]} />
+                <View style={s.skeletonInfo}>
+                  <View style={[s.skeletonBar, s.skeletonTransactionTitle]} />
+                  <View style={[s.skeletonBar, s.skeletonTransactionSubtitle]} />
+                </View>
+                <View style={s.skeletonAmount}>
+                  <View style={[s.skeletonBar, s.skeletonAmountValue]} />
+                  <View style={[s.skeletonBar, s.skeletonAmountCurrency]} />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <FlatList
+            style={s.list}
+            contentContainerStyle={transactions.length === 0 ? s.emptyList : undefined}
+            data={transactions}
+            keyExtractor={(t) => t.id}
+            renderItem={({ item }) => {
+              const isIncome = item.kind === 'income';
+              return (
+                <SwipeableDeleteRow onDelete={() => deleteTransaction(item)} label="Delete">
+                  <Pressable accessibilityRole="button"
+                    accessibilityLabel={`${item.categories?.name ?? 'Uncategorized'}, ${isIncome ? 'income' : 'expense'}`}>
+                    <View style={s.item}>
+                    <View style={[s.categoryIcon, isIncome ? s.incomeIcon : s.expenseIcon]}>
+                      <Ionicons name={isIncome ? 'arrow-down' : 'arrow-up'} size={18}
+                        color={isIncome ? '#16845A' : '#D45B55'} />
+                    </View>
+                    <View style={s.itemInfo}>
+                      <Text style={s.itemTitle}>{item.categories?.name ?? 'Uncategorized'}</Text>
+                      <Text style={s.sub} numberOfLines={1}>
+                        {item.accounts?.name ?? 'Unknown account'} · {item.occurred_on}
+                      </Text>
+                      {item.note ? <Text style={s.note} numberOfLines={1}>{item.note}</Text> : null}
+                    </View>
+                    <View style={s.amountBlock}>
+                      <Text style={[s.amount, isIncome ? s.incomeText : s.expenseText]}>
+                        {isIncome ? '+' : '-'}{formatMoney(
+                          convertToCurrency(Number(item.amount), item.accounts?.currency, displayCurrency, cur),
+                          displayCurrency,
+                        )}
+                      </Text>
+                      <Text style={s.currencyCode}>{displayCurrency}</Text>
+                    </View>
+                    </View>
+                  </Pressable>
+                </SwipeableDeleteRow>
+              );
+            }}
+            ListEmptyComponent={
+              <View style={s.emptyState}>
+                <View style={s.emptyIcon}><Ionicons name="receipt-outline" size={26} color="#5865D9" /></View>
+                <Text style={s.emptyTitle}>No transactions yet</Text>
+                <Text style={s.emptyText}>Add your first expense or income to start seeing your money story here.</Text>
+                <AnimatedPressable onPress={openAdd} style={s.emptyAction} accessibilityRole="button">
+                  <Text style={s.emptyActionText}>Add your first transaction</Text>
+                </AnimatedPressable>
+              </View>
+            }
+          />
+        )}
       </View>
 
       <AddTransactionModal
@@ -334,9 +383,19 @@ const s = StyleSheet.create({
   title: { color: '#20263B', fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
   headerAction: { alignItems: 'center', backgroundColor: '#5865D9', borderRadius: 15, height: 46, justifyContent: 'center', width: 46 },
   summaryCard: { backgroundColor: '#29304A', borderRadius: 22, padding: 20 },
+  summarySkeleton: { minHeight: 195 },
   summaryHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   summaryLabel: { color: '#AEB6D4', fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
   currency: { color: '#C9CEE1', fontSize: 12 },
+  skeletonBar: { backgroundColor: '#E2E5EE', borderRadius: 6 },
+  skeletonCircle: { backgroundColor: '#E2E5EE', borderRadius: 99 },
+  skeletonOnDark: { backgroundColor: '#4A5271' },
+  skeletonSummaryLabel: { height: 11, width: 122 },
+  skeletonCurrency: { height: 12, width: 48 },
+  skeletonNetAmount: { height: 36, marginTop: 8, width: 158 },
+  skeletonTotalIcon: { height: 30, marginRight: 9, width: 30 },
+  skeletonTotalLabel: { height: 10, width: 48 },
+  skeletonTotalAmount: { height: 14, marginTop: 5, width: 80 },
   netAmount: { color: '#FFFFFF', fontSize: 32, fontWeight: '800', letterSpacing: -0.5, marginTop: 8 },
   negativeAmount: { color: '#FFB0A9' },
   summaryDivider: { backgroundColor: '#4A5271', height: 1, marginVertical: 17 },
@@ -361,7 +420,17 @@ const s = StyleSheet.create({
   listHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 9, marginTop: 25 },
   sectionTitle: { color: '#29304A', fontSize: 18, fontWeight: '800' },
   count: { color: '#8A91A4', fontSize: 12 },
+  skeletonCount: { height: 12, width: 56 },
   list: { flex: 1 },
+  skeletonList: { flex: 1 },
+  skeletonTransaction: { marginBottom: 10 },
+  skeletonCategoryIcon: { height: 42, marginRight: 11, width: 42 },
+  skeletonInfo: { flex: 1, minWidth: 0 },
+  skeletonTransactionTitle: { height: 14, marginBottom: 7, width: '58%' },
+  skeletonTransactionSubtitle: { height: 10, width: '78%' },
+  skeletonAmount: { alignItems: 'flex-end', marginLeft: 8 },
+  skeletonAmountValue: { height: 13, width: 65 },
+  skeletonAmountCurrency: { height: 9, marginTop: 5, width: 32 },
   item: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginBottom: 10, minHeight: 78, paddingHorizontal: 13, paddingVertical: 12 },
   categoryIcon: { alignItems: 'center', borderRadius: 13, height: 42, justifyContent: 'center', marginRight: 11, width: 42 },
   itemInfo: { flex: 1, minWidth: 0 },
