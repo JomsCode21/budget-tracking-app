@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Animated, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet } from 'react-native';
+import { Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 
 type Props = {

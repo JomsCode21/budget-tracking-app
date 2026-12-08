@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { View } from '../components/ThemedNative';
+import { useThemeMode } from '../lib/Theme';
 import TransactionsScreen from '../screens/TransactionsScreen';
 import BudgetsScreen from '../screens/BudgetsScreen';
 import ReportsScreen from '../screens/ReportsScreen';
@@ -43,8 +45,17 @@ const icon = (name: React.ComponentProps<typeof Ionicons>['name']) =>
   ({ color, size }: { color: string; size: number }) => <Ionicons name={name} color={color} size={size} />;
 
 function MainTabs() {
+  const { isDark } = useThemeMode();
   return (
-    <Tab.Navigator screenOptions={{ headerShown: false }}>
+    <Tab.Navigator screenOptions={{
+      headerShown: false,
+      tabBarActiveTintColor: '#5865D9',
+      tabBarInactiveTintColor: isDark ? '#AAB0C0' : '#7C8496',
+      tabBarStyle: {
+        backgroundColor: isDark ? '#1D2130' : '#FFFFFF',
+        borderTopColor: isDark ? '#353A4B' : '#E8EAF1',
+      },
+    }}>
       <Tab.Screen name="Transactions" component={TransactionsScreen} options={{ tabBarIcon: icon('swap-horizontal-outline') }} />
       <Tab.Screen name="Budgets" component={BudgetsScreen} options={{ tabBarIcon: icon('pie-chart-outline') }} />
       <Tab.Screen name="Reports" component={ReportsScreen} options={{ tabBarIcon: icon('bar-chart-outline') }} />

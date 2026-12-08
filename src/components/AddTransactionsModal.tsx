@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { AnimatedView, SafeAreaView } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerChangeEvent } from '@react-native-community/datetimepicker';
 import { supabase } from '../lib/supabase';
@@ -128,11 +128,11 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Animated.View style={[s.backdrop, { opacity: backdropOpacity }]}>
+        <AnimatedView style={[s.backdrop, { opacity: backdropOpacity }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button"
             accessibilityLabel="Close add transaction form" />
-        </Animated.View>
-        <Animated.View style={[s.sheet, { transform: [{ translateY: sheetY }] }]}>
+        </AnimatedView>
+        <AnimatedView style={[s.sheet, { transform: [{ translateY: sheetY }] }]}>
           <SafeAreaView edges={['bottom']}>
             <ScrollView contentContainerStyle={s.box} keyboardShouldPersistTaps="handled">
               <View style={s.handle} />
@@ -240,7 +240,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
               </AnimatedPressable>
             </ScrollView>
           </SafeAreaView>
-        </Animated.View>
+        </AnimatedView>
       </KeyboardAvoidingView>
     </Modal>
   );

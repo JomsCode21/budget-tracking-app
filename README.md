@@ -15,6 +15,7 @@ Budgetora is a personal finance and work-hours tracker built with Expo, React Na
 - Configure currencies and view converted totals.
 - Track work hours, breaks, lateness, overtime, and DTR pay incentives. Automatic Philippine national holiday data covers 2026–2027; local and unlisted holidays can be set per entry.
 - Protect the app with fingerprint authentication or a device PIN.
+- Switch between light and dark appearance; the choice is saved on the device.
 - Export transactions as CSV, back up data as JSON, and restore a backup.
 
 ## Requirements

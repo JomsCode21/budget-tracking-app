@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Animated, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { AnimatedView, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AnimatedPressable from '../components/AnimatedPressable';
@@ -115,7 +115,7 @@ export default function OnboardingScreen({ navigation, route, onComplete }: Prop
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.heading}>A quick guide to getting started</Text>
-          <Animated.View
+          <AnimatedView
             style={[
               styles.stepContent,
               {
@@ -152,7 +152,7 @@ export default function OnboardingScreen({ navigation, route, onComplete }: Prop
                 <View key={item.label} style={[styles.dot, index === stepIndex && styles.activeDot]} />
               ))}
             </View>
-          </Animated.View>
+          </AnimatedView>
         </ScrollView>
 
         <View style={styles.footer}>

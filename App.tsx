@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { ActivityIndicator, Alert, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Session } from '@supabase/supabase-js';
 import * as Notifications from 'expo-notifications';
@@ -10,6 +10,7 @@ import { syncRecurring } from './src/lib/recurring';
 import { AppLockProvider } from './src/lib/AppLock';
 import { DisplayCurrencyProvider } from './src/components/DisplayCurrency';
 import { ToastProvider } from './src/components/ToastProvider';
+import { ThemeProvider, useThemeMode } from './src/lib/Theme';
 import AuthScreen from './src/screens/AuthScreen';
 import AppTabs from './src/navigation/AppTabs';
 
@@ -108,6 +109,7 @@ export default function App() {
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
     }
+
   }, []);
 
   useEffect(() => {
@@ -173,21 +175,36 @@ export default function App() {
     );
   }
 
+  function ThemeStatusBar() {
+    const { isDark } = useThemeMode();
+    return <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />;
+  }
+
+  function AppNavigation({ userId }: { userId: string }) {
+    const { isDark } = useThemeMode();
+    return (
+      <NavigationContainer theme={isDark ? DarkTheme : DefaultTheme}>
+        <AppTabs key={userId} userId={userId} />
+      </NavigationContainer>
+    );
+  }
+
   return (
     <SafeAreaProvider>
-      <ToastProvider>
-        <AppLockProvider>
-          {session ? (
-            <DisplayCurrencyProvider>
-              <NavigationContainer>
-                <AppTabs key={session.user.id} userId={session.user.id} />
-              </NavigationContainer>
-            </DisplayCurrencyProvider>
-          ) : (
-            <AuthScreen />
-          )}
-        </AppLockProvider>
-      </ToastProvider>
+      <ThemeProvider>
+        <ThemeStatusBar />
+        <ToastProvider>
+          <AppLockProvider>
+            {session ? (
+              <DisplayCurrencyProvider>
+                <AppNavigation userId={session.user.id} />
+              </DisplayCurrencyProvider>
+            ) : (
+              <AuthScreen />
+            )}
+          </AppLockProvider>
+        </ToastProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

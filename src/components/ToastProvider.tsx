@@ -6,8 +6,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Animated, Pressable, StyleSheet } from 'react-native';
+import { AnimatedView, SafeAreaView, Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 
 export type ToastKind = 'success' | 'error' | 'info';
@@ -93,7 +93,7 @@ function ToastBanner({ toast, onDismiss }: { toast: ToastMessage; onDismiss: () 
 
   return (
     <SafeAreaView pointerEvents="box-none" style={styles.safeArea}>
-      <Animated.View
+      <AnimatedView
         accessibilityLiveRegion="polite"
         style={[
           styles.toast,
@@ -120,7 +120,7 @@ function ToastBanner({ toast, onDismiss }: { toast: ToastMessage; onDismiss: () 
         >
           <Ionicons name="close" size={20} color="#FFFFFF" />
         </Pressable>
-      </Animated.View>
+      </AnimatedView>
     </SafeAreaView>
   );
 }

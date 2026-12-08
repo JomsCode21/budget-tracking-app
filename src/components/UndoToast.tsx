@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Animated, StyleSheet } from 'react-native';
+import { AnimatedView, SafeAreaView, Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import AnimatedPressable from './AnimatedPressable';
 
@@ -37,7 +37,7 @@ export default function UndoToast({
 
   return (
     <SafeAreaView pointerEvents="box-none" style={styles.safeArea}>
-      <Animated.View style={[styles.toast, {
+      <AnimatedView style={[styles.toast, {
         opacity: progress,
         transform: [{
           translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }),
@@ -50,7 +50,7 @@ export default function UndoToast({
         <AnimatedPressable onPress={onUndo} style={styles.undoButton} accessibilityRole="button">
           <Text style={styles.undoText}>Undo</Text>
         </AnimatedPressable>
-      </Animated.View>
+      </AnimatedView>
     </SafeAreaView>
   );
 }

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, ScrollView, StyleSheet, Switch } from 'react-native';
+import { SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
+import { useThemeMode } from '../lib/Theme';
 import { exportBackupJson, exportTransactionsCsv } from '../lib/export';
 import { restoreFromBackup } from '../lib/restore';
 import { useAppLock } from '../lib/AppLock';
@@ -13,6 +14,7 @@ import DeleteConfirmModal from '../components/DeleteConfirmModal';
 export default function MoreScreen() {
   const nav = useNavigation<any>();
   const { enabled, setEnabled } = useAppLock();
+  const { isDark, setMode } = useThemeMode();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [showLogout, setShowLogout] = useState(false);
@@ -122,6 +124,30 @@ export default function MoreScreen() {
           <MenuRow icon="book-outline" iconColor="#5865D9" iconBackground="#EEF0FF"
             title="Getting started guide" subtitle="Review the Budgetora basics"
             onPress={() => nav.navigate('Onboarding', { returnToApp: true })} last />
+        </View>
+
+        <Text style={s.sectionTitle}>Appearance</Text>
+        <View style={s.menuCard}>
+          <View style={s.securityRow}>
+            <View style={[s.rowIcon, { backgroundColor: '#EEF0FF' }]}>
+              <Ionicons name={isDark ? 'moon-outline' : 'sunny-outline'} size={20} color="#5865D9" />
+            </View>
+            <View style={s.rowText}>
+              <Text style={s.rowTitle}>Dark mode</Text>
+              <Text style={s.rowSubtitle}>{isDark ? 'Dark appearance is on' : 'Use a darker appearance'}</Text>
+            </View>
+            <Switch
+              value={isDark}
+              onValueChange={(value) => {
+                void setMode(value ? 'dark' : 'light').catch((error: unknown) => {
+                  Alert.alert('Could not save appearance setting', error instanceof Error ? error.message : String(error));
+                });
+              }}
+              trackColor={{ false: '#D8DBE5', true: '#AEB4F4' }}
+              thumbColor={isDark ? '#5865D9' : '#FFFFFF'}
+              accessibilityLabel="Dark mode"
+            />
+          </View>
         </View>
 
         <Text style={s.sectionTitle}>Security</Text>

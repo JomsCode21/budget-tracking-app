@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Animated, Alert, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { AnimatedView, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -137,7 +137,7 @@ export default function ReportsScreen() {
           </AnimatedPressable>
         </View>
 
-        <Animated.View style={[s.summaryCard, {
+        <AnimatedView style={[s.summaryCard, {
           opacity: introProgress,
           transform: [{ translateY: introProgress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
         }]}>
@@ -173,7 +173,7 @@ export default function ReportsScreen() {
               </View>
             </View>
           </View>
-        </Animated.View>
+        </AnimatedView>
 
         <View style={s.chartHeader}>
           <Text style={s.section}>Last 6 months</Text>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, StyleSheet } from 'react-native';
+import { AnimatedView, Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import AnimatedPressable from './AnimatedPressable';
 
@@ -37,9 +38,9 @@ export default function DeleteConfirmModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Animated.View style={[styles.overlay, { opacity: progress }]}>
+      <AnimatedView style={[styles.overlay, { opacity: progress }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
-        <Animated.View style={[styles.card, {
+        <AnimatedView style={[styles.card, {
           transform: [{
             scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }),
           }, {
@@ -59,8 +60,8 @@ export default function DeleteConfirmModal({
           <AnimatedPressable onPress={onCancel} disabled={busy} style={styles.cancelButton} accessibilityRole="button">
             <Text style={styles.cancelText}>Cancel</Text>
           </AnimatedPressable>
-        </Animated.View>
-      </Animated.View>
+        </AnimatedView>
+      </AnimatedView>
     </Modal>
   );
 }

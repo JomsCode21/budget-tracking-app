@@ -6,11 +6,8 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, Text, View, TextInput } from '../../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 
 export function AuthLayout({

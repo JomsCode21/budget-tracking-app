@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View, Button, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Alert } from 'react-native';
+import { SafeAreaView, Text, View } from '../components/ThemedNative';
 import { supabase } from '../lib/supabase';
 
 export default function SettingsScreen() {

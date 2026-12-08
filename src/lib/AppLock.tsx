@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Button, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Button, StyleSheet } from 'react-native';
+import { Text, View } from '../components/ThemedNative';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
