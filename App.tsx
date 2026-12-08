@@ -180,7 +180,7 @@ export default function App() {
           {session ? (
             <DisplayCurrencyProvider>
               <NavigationContainer>
-                <AppTabs />
+                <AppTabs key={session.user.id} userId={session.user.id} />
               </NavigationContainer>
             </DisplayCurrencyProvider>
           ) : (

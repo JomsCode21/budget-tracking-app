@@ -117,6 +117,13 @@ export default function MoreScreen() {
             onPress={() => nav.navigate('DTR')} last />
         </View>
 
+        <Text style={s.sectionTitle}>Getting started</Text>
+        <View style={s.menuCard}>
+          <MenuRow icon="book-outline" iconColor="#5865D9" iconBackground="#EEF0FF"
+            title="Getting started guide" subtitle="Review the Budgetora basics"
+            onPress={() => nav.navigate('Onboarding', { returnToApp: true })} last />
+        </View>
+
         <Text style={s.sectionTitle}>Security</Text>
         <View style={s.menuCard}>
           <View style={s.securityRow}>

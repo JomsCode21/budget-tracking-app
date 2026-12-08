@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import TransactionsScreen from '../screens/TransactionsScreen';
 import BudgetsScreen from '../screens/BudgetsScreen';
@@ -11,26 +13,36 @@ import RecurringScreen from '../screens/RecurringScreen';
 import MoreScreen from '../screens/MoreScreen';
 import CurrencyScreen from '../screens/CurrencyScreen';
 import DtrScreen from '../screens/DtrScreen';
+import OnboardingScreen from '../screens/OnboardingScreen';
 
 const Tab = createBottomTabNavigator();
-const Stack = createNativeStackNavigator();
+const MoreStackNavigator = createNativeStackNavigator();
+type RootStackParamList = {
+  MainTabs: undefined;
+  Onboarding: { returnToApp?: boolean } | undefined;
+};
+const RootStack = createNativeStackNavigator<RootStackParamList>();
+const ONBOARDING_KEY = 'budget-tracker.onboarding-complete.';
+
+type AppTabsProps = { userId: string };
+type OnboardingRouteProps = NativeStackScreenProps<RootStackParamList, 'Onboarding'>;
 
 function MoreStack() {
   return (
-    <Stack.Navigator>
-      <Stack.Screen name="MoreHome" component={MoreScreen} options={{ title: 'More' }} />
-      <Stack.Screen name="Accounts" component={AccountsScreen} />
-      <Stack.Screen name="Recurring" component={RecurringScreen} options={{ title: 'Recurring' }} />
-      <Stack.Screen name="Currency" component={CurrencyScreen} options={{ title: 'Currency' }} />
-      <Stack.Screen name="DTR" component={DtrScreen} options={{ title: 'DTR' }} />
-    </Stack.Navigator>
+    <MoreStackNavigator.Navigator>
+      <MoreStackNavigator.Screen name="MoreHome" component={MoreScreen} options={{ title: 'More' }} />
+      <MoreStackNavigator.Screen name="Accounts" component={AccountsScreen} />
+      <MoreStackNavigator.Screen name="Recurring" component={RecurringScreen} options={{ title: 'Recurring' }} />
+      <MoreStackNavigator.Screen name="Currency" component={CurrencyScreen} options={{ title: 'Currency' }} />
+      <MoreStackNavigator.Screen name="DTR" component={DtrScreen} options={{ title: 'DTR' }} />
+    </MoreStackNavigator.Navigator>
   );
 }
 
 const icon = (name: React.ComponentProps<typeof Ionicons>['name']) =>
   ({ color, size }: { color: string; size: number }) => <Ionicons name={name} color={color} size={size} />;
 
-export default function AppTabs() {
+function MainTabs() {
   return (
     <Tab.Navigator screenOptions={{ headerShown: false }}>
       <Tab.Screen name="Transactions" component={TransactionsScreen} options={{ tabBarIcon: icon('swap-horizontal-outline') }} />
@@ -41,3 +53,61 @@ export default function AppTabs() {
     </Tab.Navigator>
   );
 }
+
+export default function AppTabs({ userId }: AppTabsProps) {
+  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
+  const onboardingKey = `${ONBOARDING_KEY}${userId}`;
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(onboardingKey)
+      .then((value) => {
+        if (active) setOnboardingComplete(value === '1');
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        Alert.alert(
+          'Could not load welcome guide',
+          error instanceof Error ? error.message : String(error)
+        );
+        setOnboardingComplete(true);
+      });
+    return () => { active = false; };
+  }, [onboardingKey]);
+
+  async function completeOnboarding() {
+    await AsyncStorage.setItem(onboardingKey, '1');
+    setOnboardingComplete(true);
+  }
+
+  if (onboardingComplete === null) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color="#5865D9" />
+      </View>
+    );
+  }
+
+  return (
+    <RootStack.Navigator
+      initialRouteName={onboardingComplete ? 'MainTabs' : 'Onboarding'}
+      screenOptions={{ headerShown: false }}
+    >
+      <RootStack.Screen name="MainTabs" component={MainTabs} />
+      <RootStack.Screen name="Onboarding">
+        {(props: OnboardingRouteProps) => (
+          <OnboardingScreen {...props} onComplete={completeOnboarding} />
+        )}
+      </RootStack.Screen>
+    </RootStack.Navigator>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    alignItems: 'center',
+    backgroundColor: '#F6F7FB',
+    flex: 1,
+    justifyContent: 'center',
+  },
+});
