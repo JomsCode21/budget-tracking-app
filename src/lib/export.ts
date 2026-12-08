@@ -9,6 +9,7 @@ import {
   regularWorkMinutes,
   undertimeMinutes,
 } from './dtr';
+import { resolveDtrIncentive } from './dtrIncentives';
 import { DtrEntry, DtrSettings } from '../types';
 
 // Supabase returns at most 1000 rows per request, so read in pages.
@@ -133,7 +134,7 @@ export async function exportDtrCsv(
 ): Promise<number> {
   const header = [
     'Date', 'Clock In', 'Clock Out', 'Break Minutes', 'Regular Hours',
-    'Late Minutes', 'Undertime Minutes', 'Overtime Hours', 'Daily Pay',
+    'Late Hours', 'Undertime Hours', 'Overtime Hours', 'Incentive', 'Daily Pay',
     'Overtime Pay', 'Total Pay', 'Currency', 'Note',
   ];
   const lines = [header.join(',')];
@@ -143,17 +144,19 @@ export async function exportDtrCsv(
     const late = completed ? lateMinutes(entry, settings) : 0;
     const undertime = completed ? undertimeMinutes(entry, settings) : 0;
     const overtime = completed ? creditedOvertimeMinutes(entry, settings) : 0;
-    const dailyPay = completed ? Number(settings.daily_rate) : 0;
-    const overtimePay = (overtime / 60) * Number(settings.overtime_rate);
+    const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
+    const dailyPay = completed ? Number(settings.daily_rate) * incentive.multiplier : 0;
+    const overtimePay = (overtime / 60) * Number(settings.overtime_rate) * incentive.multiplier;
     lines.push([
       csvText(entry.work_date),
       csvText(localTime(entry.clock_in_at)),
       csvText(localTime(entry.clock_out_at)),
       String(entry.break_minutes),
       (workMinutes / 60).toFixed(2),
-      String(late),
-      String(undertime),
+      (late / 60).toFixed(0),
+      (undertime / 60).toFixed(0),
       (overtime / 60).toFixed(2),
+      csvText(incentive.label),
       dailyPay.toFixed(2),
       overtimePay.toFixed(2),
       (dailyPay + overtimePay).toFixed(2),

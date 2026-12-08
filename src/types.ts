@@ -68,6 +68,8 @@ export type DtrSettings = {
   grace_period_minutes: number;
 };
 
+export type DtrIncentive = 'none' | 'premium_30' | 'double';
+
 export type DtrEntry = {
   id: string;
   work_date: string;
@@ -76,5 +78,6 @@ export type DtrEntry = {
   break_started_at: string | null;
   break_minutes: number;
   overtime_minutes: number | null;
+  incentive_override: DtrIncentive | null;
   note: string | null;
 };

@@ -189,8 +189,15 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
             throw new Error(`${table}[${index}] has an invalid overtime_minutes.`);
           }
         }
+        if (value.incentive_override !== undefined &&
+          value.incentive_override !== null &&
+          value.incentive_override !== 'none' &&
+          value.incentive_override !== 'premium_30' &&
+          value.incentive_override !== 'double') {
+          throw new Error(`${table}[${index}] has an invalid incentive_override.`);
+        }
         requireNullableString(value, 'note', table, index);
-        return pick(value, ['id', 'work_date', 'clock_in_at', 'clock_out_at', 'break_started_at', 'break_minutes', 'overtime_minutes', 'note', 'created_at', 'updated_at']);
+        return pick(value, ['id', 'work_date', 'clock_in_at', 'clock_out_at', 'break_started_at', 'break_minutes', 'overtime_minutes', 'incentive_override', 'note', 'created_at', 'updated_at']);
       default:
         throw new Error(`Unsupported backup table: ${table}.`);
     }

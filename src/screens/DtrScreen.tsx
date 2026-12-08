@@ -19,21 +19,23 @@ import { formatMoney, loadCurrency } from '../lib/currency';
 import { todayLocal } from '../lib/dates';
 import {
   creditedOvertimeMinutes,
+  formatTime12h,
   isValidDate,
   isValidTime,
   lateMinutes,
-  localTime,
+  localTime12h,
   localTimestamp,
-  overtimeMinutes,
   maximumOvertimeMinutes,
   regularWorkMinutes,
   scheduledWorkMinutes,
+  time12hTo24h,
   undertimeMinutes,
 } from '../lib/dtr';
 import { dtrPeriodForDate, DtrPeriod, formatDtrPeriod, shiftDtrPeriod } from '../lib/dtrPeriods';
+import { resolveDtrIncentive } from '../lib/dtrIncentives';
 import { exportDtrCsv } from '../lib/export';
 import { supabase } from '../lib/supabase';
-import { DtrEntry, DtrSettings } from '../types';
+import { DtrEntry, DtrIncentive, DtrSettings } from '../types';
 
 const EMPTY_SETTINGS: DtrSettings = {
   user_id: '',
@@ -48,8 +50,15 @@ const EMPTY_SETTINGS: DtrSettings = {
   grace_period_minutes: 0,
 };
 
-function minuteText(value: number): string {
-  return `${Math.floor(value / 60)}h ${String(value % 60).padStart(2, '0')}m`;
+const INCENTIVE_OPTIONS: { value: DtrIncentive | null; label: string }[] = [
+  { value: null, label: 'Automatic' },
+  { value: 'none', label: 'None' },
+  { value: 'premium_30', label: '+30%' },
+  { value: 'double', label: 'Double' },
+];
+
+function hourText(value: number): string {
+  return `${Math.floor(value / 60)}h`;
 }
 
 function formatWorkDate(value: string): string {
@@ -110,7 +119,7 @@ export default function DtrScreen() {
   const [overtimeRateText, setOvertimeRateText] = useState('');
   const [startText, setStartText] = useState('');
   const [endText, setEndText] = useState('');
-  const [overtimeEndText, setOvertimeEndText] = useState('18:00');
+  const [overtimeEndText, setOvertimeEndText] = useState('6:00 PM');
   const [breakStartText, setBreakStartText] = useState('');
   const [breakEndText, setBreakEndText] = useState('');
   const [graceText, setGraceText] = useState('');
@@ -119,6 +128,7 @@ export default function DtrScreen() {
   const [clockOutText, setClockOutText] = useState('');
   const [breakText, setBreakText] = useState('');
   const [overtimeText, setOvertimeText] = useState('');
+  const [incentiveOverride, setIncentiveOverride] = useState<DtrIncentive | null>(null);
   const [noteText, setNoteText] = useState('');
   const period = useMemo(() => dtrPeriodForDate(periodStart), [periodStart]);
   const periodOptions = useMemo(() => {
@@ -209,18 +219,28 @@ export default function DtrScreen() {
     0,
   );
   const totalLateMinutes = completedEntries.reduce((sum, entry) => sum + lateMinutes(entry, settings), 0);
-  const regularPay = completedEntries.length * settings.daily_rate;
-  const overtimePay = (totalOvertimeMinutes / 60) * settings.overtime_rate;
+  const regularPay = completedEntries.reduce(
+    (sum, entry) => sum + settings.daily_rate * resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
+    0,
+  );
+  const overtimePay = completedEntries.reduce(
+    (sum, entry) => sum + (creditedOvertimeMinutes(entry, settings) / 60) *
+      settings.overtime_rate * resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
+    0,
+  );
+  const incentiveReviewCount = completedEntries.filter(
+    (entry) => resolveDtrIncentive(entry.work_date, entry.incentive_override).needsManualSelection,
+  ).length;
   const periodPay = regularPay + overtimePay;
 
   function openSettings() {
     setDailyRateText(String(settings.daily_rate));
     setOvertimeRateText(String(settings.overtime_rate));
-    setStartText(settings.standard_start?.slice(0, 5) ?? '');
-    setEndText(settings.standard_end?.slice(0, 5) ?? '');
-    setOvertimeEndText(settings.overtime_end?.slice(0, 5) ?? '18:00');
-    setBreakStartText(settings.scheduled_break_start?.slice(0, 5) ?? '');
-    setBreakEndText(settings.scheduled_break_end?.slice(0, 5) ?? '');
+    setStartText(settings.standard_start ? formatTime12h(settings.standard_start) : '');
+    setEndText(settings.standard_end ? formatTime12h(settings.standard_end) : '');
+    setOvertimeEndText(settings.overtime_end ? formatTime12h(settings.overtime_end) : '6:00 PM');
+    setBreakStartText(settings.scheduled_break_start ? formatTime12h(settings.scheduled_break_start) : '');
+    setBreakEndText(settings.scheduled_break_end ? formatTime12h(settings.scheduled_break_end) : '');
     setGraceText(String(settings.grace_period_minutes));
     setShowSettings(true);
   }
@@ -229,10 +249,11 @@ export default function DtrScreen() {
     const current = new Date();
     setEditing(null);
     setDateText(todayLocal());
-    setClockInText(`${String(current.getHours()).padStart(2, '0')}:${String(current.getMinutes()).padStart(2, '0')}`);
+    setClockInText(localTime12h(current.toISOString()));
     setClockOutText('');
     setBreakText('0');
     setOvertimeText('');
+    setIncentiveOverride(null);
     setNoteText('');
     setShowEntry(true);
   }
@@ -241,12 +262,13 @@ export default function DtrScreen() {
     if (!entry.clock_out_at) return;
     setEditing(entry);
     setDateText(entry.work_date);
-    setClockInText(localTime(entry.clock_in_at));
-    setClockOutText(localTime(entry.clock_out_at));
+    setClockInText(localTime12h(entry.clock_in_at));
+    setClockOutText(localTime12h(entry.clock_out_at));
     setBreakText(String(entry.break_minutes));
     setOvertimeText(
-      ((entry.overtime_minutes ?? overtimeMinutes(entry, settings)) / 60).toFixed(2),
+      String(creditedOvertimeMinutes(entry, settings) / 60),
     );
+    setIncentiveOverride(entry.incentive_override ?? null);
     setNoteText(entry.note ?? '');
     setShowEntry(true);
   }
@@ -330,6 +352,11 @@ export default function DtrScreen() {
     const dailyRate = amountInput(dailyRateText);
     const overtimeRate = amountInput(overtimeRateText);
     const grace = Number(graceText);
+    const startTime = startText.trim() ? time12hTo24h(startText) : null;
+    const endTime = endText.trim() ? time12hTo24h(endText) : null;
+    const overtimeEndTime = time12hTo24h(overtimeEndText);
+    const breakStartTime = breakStartText.trim() ? time12hTo24h(breakStartText) : null;
+    const breakEndTime = breakEndText.trim() ? time12hTo24h(breakEndText) : null;
     if (dailyRate === null || overtimeRate === null) {
       Alert.alert('Check the rates', 'Enter valid amounts of zero or more (up to two decimal places).');
       return;
@@ -338,20 +365,21 @@ export default function DtrScreen() {
       Alert.alert('Check the schedule values', 'Grace period must be a whole number of minutes between 0 and 1440.');
       return;
     }
-    if ((startText && !isValidTime(startText)) || (endText && !isValidTime(endText)) ||
-      Boolean(startText) !== Boolean(endText)) {
-      Alert.alert('Check the schedule', 'Enter both expected times in 24-hour HH:MM format, or leave both blank.');
+    if ((startText.trim() && !startTime) || (endText.trim() && !endTime) ||
+      Boolean(startText.trim()) !== Boolean(endText.trim())) {
+      Alert.alert('Check the schedule', 'Enter both expected times in 12-hour format, such as 9:00 AM, or leave both blank.');
       return;
     }
-    if ((breakStartText && !isValidTime(breakStartText)) ||
-      (breakEndText && !isValidTime(breakEndText)) ||
-      Boolean(breakStartText) !== Boolean(breakEndText) ||
-      (breakStartText && breakStartText === breakEndText)) {
-      Alert.alert('Check the break time', 'Enter both break times in 24-hour HH:MM format, or leave both blank.');
+    if ((breakStartText.trim() && !breakStartTime) ||
+      (breakEndText.trim() && !breakEndTime) ||
+      Boolean(breakStartText.trim()) !== Boolean(breakEndText.trim()) ||
+      (breakStartTime && breakStartTime === breakEndTime)) {
+      Alert.alert('Check the break time', 'Enter both break times in 12-hour format, such as 10:00 AM, or leave both blank.');
       return;
     }
-    const scheduledBreak = durationBetweenTimes(breakStartText, breakEndText);
-    if (!isValidTime(overtimeEndText) || (endText && overtimeEndText <= endText)) {
+    const scheduledBreak = durationBetweenTimes(breakStartTime, breakEndTime);
+    if (!overtimeEndTime ||
+      (endTime && Number(overtimeEndTime.slice(0, 2)) <= Number(endTime.slice(0, 2)))) {
       Alert.alert('Check the overtime cutoff', 'Enter an overtime cutoff later than the expected end time.');
       return;
     }
@@ -361,11 +389,11 @@ export default function DtrScreen() {
       const { error } = await supabase.from('dtr_settings').upsert({
         daily_rate: dailyRate,
         overtime_rate: overtimeRate,
-        standard_start: startText ? `${startText}:00` : null,
-        standard_end: endText ? `${endText}:00` : null,
-        overtime_end: `${overtimeEndText}:00`,
-        scheduled_break_start: breakStartText ? `${breakStartText}:00` : null,
-        scheduled_break_end: breakEndText ? `${breakEndText}:00` : null,
+        standard_start: startTime ? `${startTime}:00` : null,
+        standard_end: endTime ? `${endTime}:00` : null,
+        overtime_end: `${overtimeEndTime}:00`,
+        scheduled_break_start: breakStartTime ? `${breakStartTime}:00` : null,
+        scheduled_break_end: breakEndTime ? `${breakEndTime}:00` : null,
         scheduled_break_minutes: scheduledBreak,
         grace_period_minutes: grace,
         updated_at: new Date().toISOString(),
@@ -382,11 +410,13 @@ export default function DtrScreen() {
 
   async function saveEntry() {
     const breakMinutes = Number(breakText);
-    if (!isValidDate(dateText) || !isValidTime(clockInText) || !isValidTime(clockOutText)) {
-      Alert.alert('Check the entry', 'Enter a valid date and clock-in/clock-out times in 24-hour HH:MM format.');
+    const clockInTime = time12hTo24h(clockInText);
+    const clockOutTime = time12hTo24h(clockOutText);
+    if (!isValidDate(dateText) || !clockInTime || !clockOutTime) {
+      Alert.alert('Check the entry', 'Enter a valid date and clock-in/clock-out times in 12-hour format, such as 9:00 AM.');
       return;
     }
-    if (clockInText === clockOutText) {
+    if (clockInTime === clockOutTime) {
       Alert.alert('Check the times', 'Clock-in and clock-out cannot be the same time.');
       return;
     }
@@ -396,18 +426,22 @@ export default function DtrScreen() {
     }
     const overtimeHours = overtimeText.trim() ? amountInput(overtimeText) : null;
     if (overtimeText.trim() && overtimeHours === null) {
-      Alert.alert('Check overtime', 'Enter overtime as hours, for example 3 or 2.5.');
+      Alert.alert('Check overtime', 'Enter overtime as whole hours, for example 3.');
       return;
     }
-    const overtimeMinutesValue = overtimeHours === null ? null : Math.round(overtimeHours * 60);
+    if (overtimeHours !== null && !Number.isInteger(overtimeHours)) {
+      Alert.alert('Check overtime', 'Enter whole overtime hours. Partial hours are not counted.');
+      return;
+    }
+    const overtimeMinutesValue = overtimeHours === null ? null : overtimeHours * 60;
     const maximumOvertime = maximumOvertimeMinutes(settings);
     if (overtimeMinutesValue !== null && overtimeMinutesValue > (maximumOvertime ?? 1440)) {
       Alert.alert('Overtime exceeds the cutoff', 'Overtime cannot go beyond the configured cutoff time.');
       return;
     }
-    const overnight = clockOutText < clockInText ? 1 : 0;
-    const clockIn = localTimestamp(dateText, clockInText);
-    const clockOut = localTimestamp(dateText, clockOutText, overnight);
+    const overnight = clockOutTime < clockInTime ? 1 : 0;
+    const clockIn = localTimestamp(dateText, clockInTime);
+    const clockOut = localTimestamp(dateText, clockOutTime, overnight);
     if (!clockIn || !clockOut) {
       Alert.alert('Could not read the times', 'Check the date and time values and try again.');
       return;
@@ -422,6 +456,7 @@ export default function DtrScreen() {
         break_started_at: null,
         break_minutes: breakMinutes,
         overtime_minutes: overtimeMinutesValue,
+        incentive_override: incentiveOverride,
         note: noteText.trim() || null,
         updated_at: new Date().toISOString(),
       };
@@ -468,6 +503,9 @@ export default function DtrScreen() {
   }
 
   const scheduledMinutes = scheduledWorkMinutes(settings);
+  const entryIncentive = isValidDate(dateText)
+    ? resolveDtrIncentive(dateText, incentiveOverride)
+    : null;
 
   return (
     <SafeAreaView style={s.safeArea} edges={['top']}>
@@ -515,11 +553,11 @@ export default function DtrScreen() {
             </View>
             <View style={s.stat}>
               <Text style={s.statLabel}>REGULAR HOURS</Text>
-              <Text style={s.statValue}>{minuteText(totalRegularMinutes)}</Text>
+              <Text style={s.statValue}>{hourText(totalRegularMinutes)}</Text>
             </View>
             <View style={s.stat}>
               <Text style={s.statLabel}>OVERTIME</Text>
-              <Text style={s.statValue}>{minuteText(totalOvertimeMinutes)}</Text>
+              <Text style={s.statValue}>{hourText(totalOvertimeMinutes)}</Text>
             </View>
           </View>
           <Text style={s.payDetail}>
@@ -528,7 +566,12 @@ export default function DtrScreen() {
           <Text style={s.estimateHint}>
             Estimate: one daily rate per completed day plus overtime at the entered hourly rate. No late or undertime deductions yet.
           </Text>
-          <Text style={s.scheduleHint}>Late {minuteText(totalLateMinutes)} · Undertime {minuteText(totalUndertimeMinutes)}</Text>
+          <Text style={s.scheduleHint}>Late {hourText(totalLateMinutes)} · Undertime {hourText(totalUndertimeMinutes)}</Text>
+          {incentiveReviewCount > 0 && (
+            <Text style={s.scheduleHint}>
+              Select an incentive manually for {incentiveReviewCount} day(s) needing holiday/rest-day review.
+            </Text>
+          )}
           {scheduledMinutes === null && (
             <Text style={s.scheduleHint}>Set expected start and end times to calculate overtime.</Text>
           )}
@@ -540,7 +583,7 @@ export default function DtrScreen() {
               <Text style={s.clockTitle}>{active ? (active.break_started_at ? 'On break' : 'Clocked in') : 'Ready to start?'}</Text>
               <Text style={s.clockSubtitle}>
                 {active
-                  ? `${formatWorkDate(active.work_date)} · ${localTime(active.clock_in_at)} start`
+                  ? `${formatWorkDate(active.work_date)} · ${localTime12h(active.clock_in_at)} start`
                   : 'Clock in when your workday begins'}
               </Text>
             </View>
@@ -548,7 +591,7 @@ export default function DtrScreen() {
           </View>
           {active && (
             <Text style={s.elapsed}>
-              {minuteText(regularWorkMinutes(active, settings, clock))} regular · {minuteText(creditedOvertimeMinutes(active, settings, clock))} OT
+              {hourText(regularWorkMinutes(active, settings, clock))} regular · {hourText(creditedOvertimeMinutes(active, settings, clock))} OT
             </Text>
           )}
           {active ? (
@@ -598,8 +641,9 @@ export default function DtrScreen() {
           const overtime = creditedOvertimeMinutes(entry, settings, clock);
           const undertime = undertimeMinutes(entry, settings, clock);
           const isComplete = Boolean(entry.clock_out_at);
+          const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
           const pay = isComplete
-            ? settings.daily_rate + (overtime / 60) * settings.overtime_rate
+            ? (settings.daily_rate + (overtime / 60) * settings.overtime_rate) * incentive.multiplier
             : 0;
           return (
             <View key={entry.id} style={[s.entryCard, !isComplete && s.openEntry]}>
@@ -607,7 +651,7 @@ export default function DtrScreen() {
                 <View style={s.entryDateBlock}>
                   <Text style={s.entryDate}>{formatWorkDate(entry.work_date)}</Text>
                   <Text style={s.entryTimes}>
-                    {localTime(entry.clock_in_at)} – {localTime(entry.clock_out_at) || 'In progress'}
+                    {localTime12h(entry.clock_in_at)} – {localTime12h(entry.clock_out_at) || 'In progress'}
                   </Text>
                 </View>
                 <View style={s.entryActions}>
@@ -625,11 +669,14 @@ export default function DtrScreen() {
                 </View>
               </View>
               <View style={s.entryBottom}>
-                <Text style={s.entryMeta}>{minuteText(worked)} regular</Text>
-                <Text style={s.entryMeta}>{overtime ? `OT ${minuteText(overtime)}` : entry.break_minutes ? `${entry.break_minutes}m break` : 'No overtime'}</Text>
-                {isComplete && undertime > 0 && <Text style={s.lateBadge}>Undertime {minuteText(undertime)}</Text>}
+                <Text style={s.entryMeta}>{hourText(worked)} regular</Text>
+                <Text style={s.entryMeta}>{overtime ? `OT ${hourText(overtime)}` : entry.break_minutes ? `${entry.break_minutes}m break` : 'No overtime'}</Text>
+                <Text style={[s.entryMeta, incentive.needsManualSelection && s.incentiveWarning]}>
+                  {incentive.label}
+                </Text>
+                {isComplete && undertime > 0 && <Text style={s.lateBadge}>Undertime {hourText(undertime)}</Text>}
                 {isComplete && lateMinutes(entry, settings) > 0 && (
-                  <Text style={s.lateBadge}>Late {lateMinutes(entry, settings)}m</Text>
+                  <Text style={s.lateBadge}>Late {hourText(lateMinutes(entry, settings))}</Text>
                 )}
               </View>
               {entry.note ? <Text style={s.entryNote} numberOfLines={2}>{entry.note}</Text> : null}
@@ -678,27 +725,27 @@ export default function DtrScreen() {
               <Text style={s.fieldLabel}>Overtime rate ({currency} per hour)</Text>
               <TextInput value={overtimeRateText} onChangeText={setOvertimeRateText} keyboardType="decimal-pad" style={s.input} placeholder="0.00" />
               <Text style={s.formSection}>Work schedule (optional)</Text>
-              <Text style={s.formHint}>Early clock-in is not counted. Your scheduled unpaid break is deducted automatically. Overtime starts at the expected end and stops at the cutoff.</Text>
+              <Text style={s.formHint}>Enter times with AM or PM. For calculations, punch times are rounded down to the hour and partial hours are ignored. Early clock-in is not counted. Your scheduled unpaid break is deducted automatically. Overtime starts at the expected end and stops at the cutoff.</Text>
               <View style={s.inputPair}>
                 <View style={s.inputHalf}>
                   <Text style={s.fieldLabel}>Expected start</Text>
-                  <TextInput value={startText} onChangeText={setStartText} style={s.input} placeholder="09:00" maxLength={5} />
+                  <TextInput value={startText} onChangeText={setStartText} style={s.input} placeholder="9:00 AM" maxLength={8} />
                 </View>
                 <View style={s.inputHalf}>
                   <Text style={s.fieldLabel}>Expected end</Text>
-                  <TextInput value={endText} onChangeText={setEndText} style={s.input} placeholder="17:00" maxLength={5} />
+                  <TextInput value={endText} onChangeText={setEndText} style={s.input} placeholder="5:00 PM" maxLength={8} />
                 </View>
               </View>
               <Text style={s.fieldLabel}>Overtime cutoff</Text>
-              <TextInput value={overtimeEndText} onChangeText={setOvertimeEndText} style={s.input} placeholder="18:00" maxLength={5} />
+              <TextInput value={overtimeEndText} onChangeText={setOvertimeEndText} style={s.input} placeholder="6:00 PM" maxLength={8} />
               <View style={s.inputPair}>
                 <View style={s.inputHalf}>
                   <Text style={s.fieldLabel}>Unpaid break starts</Text>
-                  <TextInput value={breakStartText} onChangeText={setBreakStartText} style={s.input} placeholder="10:00" maxLength={5} />
+                  <TextInput value={breakStartText} onChangeText={setBreakStartText} style={s.input} placeholder="10:00 AM" maxLength={8} />
                 </View>
                 <View style={s.inputHalf}>
                   <Text style={s.fieldLabel}>Unpaid break ends</Text>
-                  <TextInput value={breakEndText} onChangeText={setBreakEndText} style={s.input} placeholder="11:00" maxLength={5} />
+                  <TextInput value={breakEndText} onChangeText={setBreakEndText} style={s.input} placeholder="11:00 AM" maxLength={8} />
                 </View>
               </View>
               <View style={s.inputPair}>
@@ -722,19 +769,52 @@ export default function DtrScreen() {
               <TextInput value={dateText} onChangeText={setDateText} style={s.input} placeholder={todayLocal()} />
               <View style={s.inputPair}>
                 <View style={s.inputHalf}>
-                  <Text style={s.fieldLabel}>Clock in (24-hour)</Text>
-                  <TextInput value={clockInText} onChangeText={setClockInText} style={s.input} placeholder="09:00" maxLength={5} />
+                  <Text style={s.fieldLabel}>Clock in (12-hour)</Text>
+                  <TextInput value={clockInText} onChangeText={setClockInText} style={s.input} placeholder="9:00 AM" maxLength={8} />
                 </View>
                 <View style={s.inputHalf}>
-                  <Text style={s.fieldLabel}>Clock out (24-hour)</Text>
-                  <TextInput value={clockOutText} onChangeText={setClockOutText} style={s.input} placeholder="17:00" maxLength={5} />
+                  <Text style={s.fieldLabel}>Clock out (12-hour)</Text>
+                  <TextInput value={clockOutText} onChangeText={setClockOutText} style={s.input} placeholder="5:00 PM" maxLength={8} />
                 </View>
               </View>
               <Text style={s.fieldLabel}>Break (minutes)</Text>
               <TextInput value={breakText} onChangeText={setBreakText} keyboardType="number-pad" style={s.input} placeholder="0" />
               <Text style={s.fieldLabel}>Overtime hours (optional)</Text>
               <TextInput value={overtimeText} onChangeText={setOvertimeText} keyboardType="decimal-pad" style={s.input} placeholder="Auto-calculated" />
-              <Text style={s.formHint}>Leave blank to calculate from your schedule, or enter hours such as 3.</Text>
+              <Text style={s.formHint}>Leave blank to calculate from your schedule, or enter whole hours such as 3. Partial hours are not counted.</Text>
+              <Text style={s.fieldLabel}>Pay incentive</Text>
+              <View style={s.incentiveOptions}>
+                {INCENTIVE_OPTIONS.map((option) => (
+                  <AnimatedPressable
+                    key={option.label}
+                    onPress={() => setIncentiveOverride(option.value)}
+                    style={[
+                      s.incentiveOption,
+                      incentiveOverride === option.value && s.selectedIncentiveOption,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: incentiveOverride === option.value }}
+                  >
+                    <Text style={[
+                      s.incentiveOptionText,
+                      incentiveOverride === option.value && s.selectedIncentiveOptionText,
+                    ]}>
+                      {option.label}
+                    </Text>
+                  </AnimatedPressable>
+                ))}
+              </View>
+              <Text style={s.formHint}>
+                Automatic uses Sunday rest days (+30%), special non-working holidays (+30%), and regular holidays (double pay) for 2026–2027. Set local or unlisted holidays manually. Incentives apply to daily and overtime pay.
+              </Text>
+              {entryIncentive && (
+                <Text style={[
+                  s.formHint,
+                  entryIncentive.needsManualSelection && s.incentiveWarning,
+                ]}>
+                  {entryIncentive.label}
+                </Text>
+              )}
               <Text style={s.fieldLabel}>Note (optional)</Text>
               <TextInput value={noteText} onChangeText={setNoteText} style={[s.input, s.noteInput]} multiline placeholder="Add a note" />
               <ActionButton title={busy ? 'Saving...' : 'Save entry'} icon="checkmark" onPress={() => { void saveEntry(); }} disabled={busy} />
@@ -868,4 +948,10 @@ const s = StyleSheet.create({
   formHint: { color: '#8A91A4', fontSize: 11, lineHeight: 16, marginTop: 5 },
   inputPair: { flexDirection: 'row', gap: 10 },
   inputHalf: { flex: 1 },
+  incentiveOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  incentiveOption: { backgroundColor: '#FFFFFF', borderColor: '#E1E4EC', borderRadius: 18, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 9 },
+  selectedIncentiveOption: { backgroundColor: '#EEF0FF', borderColor: '#5865D9' },
+  incentiveOptionText: { color: '#687087', fontSize: 12, fontWeight: '700' },
+  selectedIncentiveOptionText: { color: '#5865D9' },
+  incentiveWarning: { color: '#B36B00', fontWeight: '800' },
 });
