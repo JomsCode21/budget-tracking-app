@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useState } from 'react';
 import {
   Animated,
   Pressable,
@@ -14,7 +14,7 @@ type Props = PressableProps & {
 };
 
 export default function AnimatedPressable({ onPressIn, onPressOut, style, ...props }: Props) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
   const { isDark } = useThemeMode();
 
   function pressIn(event: Parameters<NonNullable<PressableProps['onPressIn']>>[0]) {

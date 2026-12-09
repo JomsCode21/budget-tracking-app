@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Animated, PanResponder, StyleSheet } from 'react-native';
 import { Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,11 +17,11 @@ export default function SwipeableDeleteRow({
   label = 'Delete',
   disabled = false,
 }: Props) {
-  const offset = useRef(new Animated.Value(0)).current;
+  const [offset] = useState(() => new Animated.Value(0));
   const { isDark } = useThemeMode();
 
-  const panResponder = useRef(
-    PanResponder.create({
+  const panResponder = useMemo(
+    () => PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
         !disabled && Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
       onPanResponderMove: (_, gesture) => {
@@ -43,8 +43,9 @@ export default function SwipeableDeleteRow({
           useNativeDriver: true,
         }).start();
       },
-    })
-  ).current;
+    }),
+    [disabled, offset, onDelete]
+  );
 
   return (
     <View style={styles.wrapper}>

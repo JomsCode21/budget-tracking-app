@@ -42,7 +42,9 @@ function MoreStack() {
 }
 
 const icon = (name: React.ComponentProps<typeof Ionicons>['name']) =>
-  ({ color, size }: { color: string; size: number }) => <Ionicons name={name} color={color} size={size} />;
+  function TabBarIcon({ color, size }: { color: string; size: number }) {
+    return <Ionicons name={name} color={color} size={size} />;
+  };
 
 function MainTabs() {
   const { isDark } = useThemeMode();

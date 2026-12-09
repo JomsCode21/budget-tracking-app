@@ -29,7 +29,7 @@ import {
   time12hTo24h,
   undertimeMinutes,
 } from '../lib/dtr';
-import { dtrPeriodForDate, DtrPeriod, formatDtrPeriod, shiftDtrPeriod } from '../lib/dtrPeriods';
+import { dtrPeriodForDate, formatDtrPeriod, shiftDtrPeriod } from '../lib/dtrPeriods';
 import { resolveDtrIncentive } from '../lib/dtrIncentives';
 import { exportDtrCsv } from '../lib/export';
 import { supabase } from '../lib/supabase';

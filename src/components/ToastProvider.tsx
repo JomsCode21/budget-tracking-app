@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 function ToastBanner({ toast, onDismiss }: { toast: ToastMessage; onDismiss: () => void }) {
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     progress.setValue(0);

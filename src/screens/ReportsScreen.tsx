@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Alert, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { AnimatedView, Pressable as ThemedPressable, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,7 +29,7 @@ export default function ReportsScreen() {
   const [cur, setCur] = useState<CurrencyInfo>({ base: 'PHP', rates: {} });
   const [showMonthPicker, setShowMonthPicker] = useState(false);
   const [pickerYear, setPickerYear] = useState(now.getFullYear());
-  const introProgress = useRef(new Animated.Value(0)).current;
+  const [introProgress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     introProgress.setValue(0);
@@ -65,7 +65,7 @@ export default function ReportsScreen() {
     if (tx.error) return Alert.alert('Load failed', tx.error.message);
     setRows(tx.data as unknown as Row[]);
     setCur(currency);
-  }, [months, ym]);
+  }, [months, ym, setRows, setCur]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

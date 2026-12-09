@@ -59,7 +59,7 @@ export default function BudgetsScreen() {
     setBudgets(bud.data as Budget[]);
     setSpentRows(tx.data as unknown as SpentRow[]);
     setCur(await loadCurrency());
-  }, [ym]);
+  }, [ym, setCategories, setBudgets, setSpentRows, setCur]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

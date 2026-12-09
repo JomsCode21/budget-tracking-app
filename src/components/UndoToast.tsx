@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { AnimatedView, SafeAreaView, Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,7 +19,7 @@ export default function UndoToast({
   onDismiss,
   duration = 5000,
 }: Props) {
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!visible) return;

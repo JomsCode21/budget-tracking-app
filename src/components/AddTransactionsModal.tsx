@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -56,23 +56,12 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(accounts[0]?.id ?? null);
   const [date, setDate] = useState(todayLocal());
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const sheetY = useRef(new Animated.Value(36)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      setKind('expense');
-      setAmount('');
-      setNote('');
-      setCategoryId(null);
-      setAccountId(accounts[0]?.id ?? null);
-      setDate(todayLocal());
-    }
-  }, [visible, accounts]);
+  const [sheetY] = useState(() => new Animated.Value(36));
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!visible) return;

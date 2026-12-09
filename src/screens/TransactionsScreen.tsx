@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Alert, FlatList, Modal, Pressable, StyleSheet } from 'react-native';
 import { AnimatedView, Pressable as ThemedPressable, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,10 +22,11 @@ export default function TransactionsScreen() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [cur, setCur] = useState<CurrencyInfo>({ base: 'PHP', rates: {} });
   const [showAdd, setShowAdd] = useState(false);
+  const [addModalKey, setAddModalKey] = useState(0);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
   const [pickerYear, setPickerYear] = useState(new Date().getFullYear());
   const [deletedTarget, setDeletedTarget] = useState<Transaction | null>(null);
-  const introProgress = useRef(new Animated.Value(0)).current;
+  const [introProgress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.timing(introProgress, {
@@ -84,6 +85,7 @@ export default function TransactionsScreen() {
     if (accounts.length === 0) {
       return Alert.alert('No account yet', 'Add an account first (More → Accounts).');
     }
+    setAddModalKey((current) => current + 1);
     setShowAdd(true);
   }
 
@@ -303,6 +305,7 @@ export default function TransactionsScreen() {
       </View>
 
       <AddTransactionModal
+        key={addModalKey}
         visible={showAdd}
         accounts={accounts}
         categories={categories}
