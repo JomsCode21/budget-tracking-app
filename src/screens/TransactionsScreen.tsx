@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Alert, FlatList, Modal, Pressable, StyleSheet } from 'react-native';
-import { AnimatedView, SafeAreaView, Text, View } from '../components/ThemedNative';
+import { AnimatedView, Pressable as ThemedPressable, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -326,7 +326,7 @@ export default function TransactionsScreen() {
         onRequestClose={() => setShowMonthPicker(false)}
       >
         <Pressable style={s.modalOverlay} onPress={() => setShowMonthPicker(false)}>
-          <Pressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
+          <ThemedPressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
             <View style={s.pickerHeader}>
               <Text style={s.pickerTitle}>Choose a month</Text>
               <Pressable onPress={() => setShowMonthPicker(false)} style={s.closeButton}
@@ -351,7 +351,7 @@ export default function TransactionsScreen() {
               {MONTH_NAMES.map((month, index) => {
                 const active = ym.y === pickerYear && ym.m === index;
                 return (
-                  <Pressable
+                  <ThemedPressable
                     key={month}
                     onPress={() => {
                       setYm({ y: pickerYear, m: index });
@@ -364,11 +364,11 @@ export default function TransactionsScreen() {
                     <Text style={[s.monthOptionText, active && s.monthOptionTextActive]}>
                       {month.slice(0, 3)}
                     </Text>
-                  </Pressable>
+                  </ThemedPressable>
                 );
               })}
             </View>
-          </Pressable>
+          </ThemedPressable>
         </Pressable>
       </Modal>
     </SafeAreaView>

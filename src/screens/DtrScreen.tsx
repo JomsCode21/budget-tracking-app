@@ -4,10 +4,9 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  ScrollView,
   StyleSheet,
 } from 'react-native';
-import { SafeAreaView, Text, TextInput, View } from '../components/ThemedNative';
+import { SafeAreaView, ScrollView, Text, TextInput, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import AnimatedPressable from '../components/AnimatedPressable';
@@ -900,10 +899,10 @@ const s = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: 9 },
   iconButton: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 13, height: 42, justifyContent: 'center', width: 42 },
   disabled: { opacity: 0.55 },
-  monthRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  monthRow: { alignItems: 'center', flexDirection: 'row', gap: 8, marginBottom: 12 },
   monthButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 12, borderWidth: 1, height: 38, justifyContent: 'center', width: 42 },
-  periodLabel: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', maxWidth: '70%', minHeight: 40, paddingHorizontal: 8 },
-  periodLabelText: { color: '#29304A', fontSize: 14, fontWeight: '800' },
+  periodLabel: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', minHeight: 40, minWidth: 0, paddingHorizontal: 2 },
+  periodLabelText: { color: '#29304A', flexShrink: 1, fontSize: 13, fontWeight: '800', textAlign: 'center' },
   summaryCard: { backgroundColor: '#29304A', borderRadius: 21, marginBottom: 14, padding: 18 },
   summaryLabel: { color: '#AEB6D4', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   summaryPay: { color: '#FFFFFF', fontSize: 29, fontWeight: '800', marginTop: 7 },

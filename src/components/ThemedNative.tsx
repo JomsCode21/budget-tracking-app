@@ -1,5 +1,10 @@
 import {
   Animated,
+  Pressable as NativePressable,
+  PressableProps,
+  PressableStateCallbackType,
+  ScrollView as NativeScrollView,
+  ScrollViewProps,
   StyleProp,
   StyleSheet,
   Text as NativeText,
@@ -134,6 +139,24 @@ export function TextInput({ style, ...props }: TextInputProps) {
 export function SafeAreaView({ style, ...props }: SafeAreaViewProps) {
   const { isDark } = useThemeMode();
   return <NativeSafeAreaView {...props} style={isDark ? themedStyle(style, true) : style} />;
+}
+
+export function Pressable({ style, ...props }: PressableProps) {
+  const { isDark } = useThemeMode();
+  const themedPressableStyle = typeof style === 'function'
+    ? (state: PressableStateCallbackType) => {
+      const resolvedStyle = style(state);
+      return isDark ? themedStyle(resolvedStyle, true) : resolvedStyle;
+    }
+    : isDark
+      ? themedStyle(style, true)
+      : style;
+  return <NativePressable {...props} style={themedPressableStyle} />;
+}
+
+export function ScrollView({ style, ...props }: ScrollViewProps) {
+  const { isDark } = useThemeMode();
+  return <NativeScrollView {...props} style={isDark ? themedStyle(style, true) : style} />;
 }
 
 export function AnimatedView({ style, ...props }: Animated.AnimatedProps<ViewProps>) {

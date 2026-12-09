@@ -20,6 +20,7 @@ import { todayLocal } from '../lib/dates';
 import { getCurrencySymbol } from '../lib/currency';
 import { Account, Category, Kind } from '../types';
 import AnimatedPressable from './AnimatedPressable';
+import { useThemeMode } from '../lib/Theme';
 
 type Props = {
   visible: boolean;
@@ -50,6 +51,7 @@ function Chip({
 }
 
 export default function AddTransactionModal({ visible, accounts, categories, onClose, onSaved }: Props) {
+  const { isDark } = useThemeMode();
   const [kind, setKind] = useState<Kind>('expense');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -210,6 +212,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                     value={dateFromInput(date)}
                     mode="date"
                     display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                    themeVariant={isDark ? 'dark' : 'light'}
                     onValueChange={onDateValueChange}
                     onDismiss={() => setShowDatePicker(false)}
                   />

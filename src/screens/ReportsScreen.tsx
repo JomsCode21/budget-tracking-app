@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Alert, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { AnimatedView, SafeAreaView, Text, View } from '../components/ThemedNative';
+import { AnimatedView, Pressable as ThemedPressable, SafeAreaView, Text, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -45,20 +45,14 @@ export default function ReportsScreen() {
     setShowMonthPicker(true);
   }
 
-  // the 6 months ending at the selected month, oldest first
+  // the selected calendar year, January through December
   const months = useMemo(() => {
-    const list: { y: number; m: number }[] = [];
-    let cur = { ...ym };
-    for (let i = 0; i < 6; i++) {
-      list.unshift(cur);
-      cur = prevMonth(cur.y, cur.m);
-    }
-    return list;
-  }, [ym]);
+    return Array.from({ length: 12 }, (_, m) => ({ y: ym.y, m }));
+  }, [ym.y]);
 
   const load = useCallback(async () => {
     const first = months[0];
-    const nx = nextMonth(ym.y, ym.m);
+    const nx = nextMonth(ym.y, 11);
     const [tx, currency] = await Promise.all([
       supabase
         .from('transactions')
@@ -92,7 +86,7 @@ export default function ReportsScreen() {
     [rows, months, cur, displayCurrency]
   );
 
-  const current = trend[trend.length - 1];
+  const current = trend[ym.m];
   const maxValue = Math.max(1, ...trend.flatMap((t) => [t.income, t.expense]));
 
   const byCategory = useMemo(() => {
@@ -176,7 +170,8 @@ export default function ReportsScreen() {
         </AnimatedView>
 
         <View style={s.chartHeader}>
-          <Text style={s.section}>Last 6 months</Text>
+          <Text style={s.section}>Monthly trend</Text>
+          <Text style={s.categoryMonth}>{ym.y}</Text>
           <View style={s.legend}>
             <View style={s.legendItem}><View style={[s.legendDot, s.incomeDot]} /><Text style={s.legendText}>Income</Text></View>
             <View style={s.legendItem}><View style={[s.legendDot, s.expenseDot]} /><Text style={s.legendText}>Expense</Text></View>
@@ -248,7 +243,7 @@ export default function ReportsScreen() {
 
       <Modal visible={showMonthPicker} transparent animationType="fade" onRequestClose={() => setShowMonthPicker(false)}>
         <Pressable style={s.modalOverlay} onPress={() => setShowMonthPicker(false)}>
-          <Pressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
+          <ThemedPressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
             <View style={s.pickerHeader}>
               <Text style={s.pickerTitle}>Choose a month</Text>
               <AnimatedPressable onPress={() => setShowMonthPicker(false)} style={s.closeButton}
@@ -271,16 +266,16 @@ export default function ReportsScreen() {
               {MONTH_NAMES.map((month, index) => {
                 const active = ym.y === pickerYear && ym.m === index;
                 return (
-                  <Pressable key={month}
+                  <ThemedPressable key={month}
                     onPress={() => { setYm({ y: pickerYear, m: index }); setShowMonthPicker(false); }}
                     style={[s.monthOption, active && s.monthOptionActive]} accessibilityRole="button"
                     accessibilityLabel={`${month} ${pickerYear}`}>
                     <Text style={[s.monthOptionText, active && s.monthOptionTextActive]}>{month.slice(0, 3)}</Text>
-                  </Pressable>
+                  </ThemedPressable>
                 );
               })}
             </View>
-          </Pressable>
+          </ThemedPressable>
         </Pressable>
       </Modal>
     </SafeAreaView>
@@ -330,9 +325,9 @@ const s = StyleSheet.create({
   chartBaseline: { backgroundColor: '#DDE1EA', bottom: 0 },
   col: { alignItems: 'center', borderRadius: 12, flex: 1, height: CHART_H + 32, justifyContent: 'flex-end', marginHorizontal: 2, paddingBottom: 7 },
   activeCol: { backgroundColor: '#F1F3FF' },
-  bars: { alignItems: 'flex-end', flexDirection: 'row', gap: 4, height: CHART_H },
-  bar: { borderTopLeftRadius: 5, borderTopRightRadius: 5, minHeight: 2, width: 13 },
-  chartMonth: { color: '#697187', fontSize: 10, marginTop: 7 },
+  bars: { alignItems: 'flex-end', flexDirection: 'row', gap: 3, height: CHART_H },
+  bar: { borderTopLeftRadius: 4, borderTopRightRadius: 4, minHeight: 2, width: 8 },
+  chartMonth: { color: '#697187', fontSize: 9, marginTop: 7 },
   activeChartMonth: { color: '#5865D9', fontWeight: '800' },
   chartHint: { color: '#A0A6B6', fontSize: 10, marginTop: 4, textAlign: 'center' },
   categoryHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 9, marginTop: 20 },

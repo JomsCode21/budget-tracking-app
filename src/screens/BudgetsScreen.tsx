@@ -8,7 +8,7 @@ import {
   Pressable,
   StyleSheet,
 } from 'react-native';
-import { SafeAreaView, Text, TextInput, View } from '../components/ThemedNative';
+import { Pressable as ThemedPressable, SafeAreaView, Text, TextInput, View } from '../components/ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -285,7 +285,7 @@ export default function BudgetsScreen() {
 
       <Modal visible={showMonthPicker} transparent animationType="fade" onRequestClose={() => setShowMonthPicker(false)}>
         <Pressable style={s.overlay} onPress={() => setShowMonthPicker(false)}>
-          <Pressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
+          <ThemedPressable style={s.monthPickerCard} onPress={(event) => event.stopPropagation()}>
             <View style={s.pickerHeader}>
               <Text style={s.pickerTitle}>Choose a month</Text>
               <AnimatedPressable onPress={() => setShowMonthPicker(false)} style={s.closeButton}
@@ -308,16 +308,16 @@ export default function BudgetsScreen() {
               {MONTH_NAMES.map((month, index) => {
                 const active = ym.y === pickerYear && ym.m === index;
                 return (
-                  <Pressable key={month}
+                  <ThemedPressable key={month}
                     onPress={() => { setYm({ y: pickerYear, m: index }); setShowMonthPicker(false); }}
                     style={[s.monthOption, active && s.monthOptionActive]} accessibilityRole="button"
                     accessibilityLabel={`${month} ${pickerYear}`}>
                     <Text style={[s.monthOptionText, active && s.monthOptionTextActive]}>{month.slice(0, 3)}</Text>
-                  </Pressable>
+                  </ThemedPressable>
                 );
               })}
             </View>
-          </Pressable>
+          </ThemedPressable>
         </Pressable>
       </Modal>
     </SafeAreaView>
