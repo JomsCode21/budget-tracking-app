@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Animated, PanResponder, StyleSheet } from 'react-native';
 import { Text, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
+import { useThemeMode } from '../lib/Theme';
 
 type Props = {
   children: React.ReactNode;
@@ -17,6 +18,7 @@ export default function SwipeableDeleteRow({
   disabled = false,
 }: Props) {
   const offset = useRef(new Animated.Value(0)).current;
+  const { isDark } = useThemeMode();
 
   const panResponder = useRef(
     PanResponder.create({
@@ -51,7 +53,11 @@ export default function SwipeableDeleteRow({
         <Text style={styles.deleteText}>{label}</Text>
       </View>
       <Animated.View
-        style={[styles.foreground, { transform: [{ translateX: offset }] }]}
+        style={[
+          styles.foreground,
+          isDark && styles.foregroundDark,
+          { transform: [{ translateX: offset }] },
+        ]}
         {...panResponder.panHandlers}
       >
         {children}
@@ -74,4 +80,5 @@ const styles = StyleSheet.create({
   },
   deleteText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   foreground: { backgroundColor: '#FFFFFF', borderRadius: 16, zIndex: 1 },
+  foregroundDark: { backgroundColor: '#1D2130' },
 });

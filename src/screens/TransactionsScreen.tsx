@@ -431,7 +431,7 @@ const s = StyleSheet.create({
   skeletonAmount: { alignItems: 'flex-end', marginLeft: 8 },
   skeletonAmountValue: { height: 13, width: 65 },
   skeletonAmountCurrency: { height: 9, marginTop: 5, width: 32 },
-  item: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginBottom: 10, minHeight: 78, paddingHorizontal: 13, paddingVertical: 12 },
+  item: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 16, borderWidth: 1, flexDirection: 'row', minHeight: 78, paddingHorizontal: 13, paddingVertical: 12 },
   categoryIcon: { alignItems: 'center', borderRadius: 13, height: 42, justifyContent: 'center', marginRight: 11, width: 42 },
   itemInfo: { flex: 1, minWidth: 0 },
   itemTitle: { color: '#29304A', fontSize: 15, fontWeight: '700', marginBottom: 4 },

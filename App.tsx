@@ -175,20 +175,6 @@ export default function App() {
     );
   }
 
-  function ThemeStatusBar() {
-    const { isDark } = useThemeMode();
-    return <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />;
-  }
-
-  function AppNavigation({ userId }: { userId: string }) {
-    const { isDark } = useThemeMode();
-    return (
-      <NavigationContainer theme={isDark ? DarkTheme : DefaultTheme}>
-        <AppTabs key={userId} userId={userId} />
-      </NavigationContainer>
-    );
-  }
-
   return (
     <SafeAreaProvider>
       <ThemeProvider>
@@ -206,5 +192,19 @@ export default function App() {
         </ToastProvider>
       </ThemeProvider>
     </SafeAreaProvider>
+  );
+}
+
+function ThemeStatusBar() {
+  const { isDark } = useThemeMode();
+  return <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />;
+}
+
+function AppNavigation({ userId }: { userId: string }) {
+  const { isDark } = useThemeMode();
+  return (
+    <NavigationContainer theme={isDark ? DarkTheme : DefaultTheme}>
+      <AppTabs key={userId} userId={userId} />
+    </NavigationContainer>
   );
 }

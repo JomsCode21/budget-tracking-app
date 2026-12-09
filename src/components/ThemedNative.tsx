@@ -24,6 +24,7 @@ const DARK_BACKGROUND_COLORS: Record<string, string> = {
   '#F3F4F9': '#222635',
   '#F4F5F8': '#222635',
   '#FBFBFD': '#222635',
+  '#F5F6F9': '#222635',
   '#F5F6FF': '#25283E',
   '#F1F2FF': '#25283E',
   '#F1F3FF': '#25283E',
@@ -41,12 +42,16 @@ const DARK_BACKGROUND_COLORS: Record<string, string> = {
   '#FDECE9': '#3B292B',
   '#FFF0EF': '#3B292B',
   '#FDE9E6': '#3B292B',
-  '#29304A': '#191D2A',
+  '#29304A': '#1D2130',
 };
 
 const DARK_TEXT_COLORS: Record<string, string> = {
   '#20263B': '#F1F2F8',
   '#29304A': '#E8EAF2',
+  '#252B40': '#E8EAF2',
+  '#303755': '#E8EAF2',
+  '#303750': '#E8EAF2',
+  '#586078': '#AAB0C0',
   '#343B53': '#E1E4EE',
   '#697187': '#B0B6C7',
   '#687087': '#B0B6C7',
@@ -83,7 +88,7 @@ const DARK_BORDER_COLORS: Record<string, string> = {
   '#F7D1CC': '#513330',
 };
 
-function themedStyle(
+export function themedStyle(
   style: StyleProp<ViewStyle | TextStyle>,
   isDark: boolean
 ): ViewStyle & TextStyle | undefined {

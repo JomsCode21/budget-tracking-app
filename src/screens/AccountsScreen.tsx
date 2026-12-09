@@ -212,7 +212,7 @@ export default function AccountsScreen() {
                 accessibilityLabel={`Delete ${item.name}`}
                 hitSlop={6}
               >
-                <Ionicons name="trash-outline" size={17} color="#A0A6B6" />
+                <Ionicons name="trash-outline" size={17} color="#D45B55" />
               </Pressable>
             </View>
           )}
@@ -347,7 +347,7 @@ const s = StyleSheet.create({
   amountBlock: { alignItems: 'flex-end', marginLeft: 8, maxWidth: '36%' },
   amount: { color: '#29304A', fontSize: 14, fontWeight: '800' },
   amountCaption: { color: '#9AA1B2', fontSize: 10, marginTop: 4 },
-  deleteButton: { alignItems: 'center', backgroundColor: '#F7F8FC', borderRadius: 10, height: 34, justifyContent: 'center', marginLeft: 10, width: 34 },
+  deleteButton: { alignItems: 'center', backgroundColor: '#FFF0EF', borderRadius: 10, height: 34, justifyContent: 'center', marginLeft: 10, width: 34 },
   emptyList: { flexGrow: 1 },
   emptyState: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 38 },
   emptyIcon: { alignItems: 'center', backgroundColor: '#E9EBFF', borderRadius: 20, height: 58, justifyContent: 'center', width: 58 },
