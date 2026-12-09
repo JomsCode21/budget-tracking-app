@@ -4,8 +4,10 @@ import { supabase } from './supabase';
 import { todayLocal } from './dates';
 import {
   creditedOvertimeMinutes,
+  lateDeductionAmount,
   lateMinutes,
   localTime,
+  proratedDailyPay,
   regularWorkMinutes,
   undertimeMinutes,
 } from './dtr';
@@ -134,7 +136,8 @@ export async function exportDtrCsv(
 ): Promise<number> {
   const header = [
     'Date', 'Clock In', 'Clock Out', 'Break Minutes', 'Regular Hours',
-    'Late Hours', 'Undertime Hours', 'Overtime Hours', 'Incentive', 'Daily Pay',
+    'Late Minutes', 'Undertime Hours', 'Overtime Hours', 'Incentive', 'Daily Pay',
+    'Late Deduction',
     'Overtime Pay', 'Total Pay', 'Currency', 'Note',
   ];
   const lines = [header.join(',')];
@@ -142,10 +145,11 @@ export async function exportDtrCsv(
     const completed = Boolean(entry.clock_out_at);
     const workMinutes = completed ? regularWorkMinutes(entry, settings) : 0;
     const late = completed ? lateMinutes(entry, settings) : 0;
+    const lateDeduction = completed ? lateDeductionAmount(entry, settings) : 0;
     const undertime = completed ? undertimeMinutes(entry, settings) : 0;
     const overtime = completed ? creditedOvertimeMinutes(entry, settings) : 0;
     const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
-    const dailyPay = completed ? Number(settings.daily_rate) * incentive.multiplier : 0;
+    const dailyPay = completed ? proratedDailyPay(entry, settings) * incentive.multiplier : 0;
     const overtimePay = (overtime / 60) * Number(settings.overtime_rate) * incentive.multiplier;
     lines.push([
       csvText(entry.work_date),
@@ -153,13 +157,14 @@ export async function exportDtrCsv(
       csvText(localTime(entry.clock_out_at)),
       String(entry.break_minutes),
       (workMinutes / 60).toFixed(2),
-      (late / 60).toFixed(0),
+      String(late),
       (undertime / 60).toFixed(0),
       (overtime / 60).toFixed(2),
       csvText(incentive.label),
       dailyPay.toFixed(2),
+      lateDeduction.toFixed(2),
       overtimePay.toFixed(2),
-      (dailyPay + overtimePay).toFixed(2),
+      (dailyPay + overtimePay - lateDeduction).toFixed(2),
       csvText(currency),
       csvText(entry.note),
     ].join(','));

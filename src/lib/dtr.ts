@@ -113,6 +113,13 @@ export function scheduledWorkMinutes(settings: DtrSettings): number | null {
   return shift > 0 ? shift : null;
 }
 
+export function proratedDailyPay(entry: DtrEntry, settings: DtrSettings, now = new Date()): number {
+  const scheduled = scheduledWorkMinutes(settings);
+  if (scheduled === null) return settings.daily_rate;
+  const worked = Math.min(regularWorkMinutes(entry, settings, now), scheduled);
+  return (settings.daily_rate * worked) / scheduled;
+}
+
 export function overtimeMinutes(entry: DtrEntry, settings: DtrSettings, now = new Date()): number {
   if (!settings.standard_start || !settings.standard_end || !settings.overtime_end) return 0;
   const scheduledEnd = scheduledEndTimestamp(entry, settings);
@@ -147,10 +154,17 @@ export function maximumOvertimeMinutes(settings: DtrSettings): number | null {
 
 export function lateMinutes(entry: DtrEntry, settings: DtrSettings): number {
   if (!settings.standard_start) return 0;
-  const scheduled = wholeHourOfDay(settings.standard_start);
-  const actual = wholeHourOfDay(localTime(entry.clock_in_at));
-  if (scheduled === null || actual === null) return 0;
-  return wholeHours(Math.max(0, actual - scheduled - settings.grace_period_minutes));
+  const scheduled = localTimestamp(entry.work_date, settings.standard_start.slice(0, 5));
+  const actual = new Date(entry.clock_in_at).getTime();
+  if (!scheduled || !Number.isFinite(actual)) return 0;
+  return Math.max(
+    0,
+    Math.floor((actual - new Date(scheduled).getTime()) / 60000) - settings.grace_period_minutes,
+  );
+}
+
+export function lateDeductionAmount(entry: DtrEntry, settings: DtrSettings): number {
+  return lateMinutes(entry, settings) * settings.late_deduction_per_minute;
 }
 
 export function undertimeMinutes(entry: DtrEntry, settings: DtrSettings, now = new Date()): number {

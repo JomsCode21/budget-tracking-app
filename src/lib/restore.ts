@@ -170,7 +170,13 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
         if (value.scheduled_break_end !== undefined) requireNullableTime(value, 'scheduled_break_end', table, index);
         requireNumber(value, 'scheduled_break_minutes', table, index);
         requireNumber(value, 'grace_period_minutes', table, index);
-        return pick(value, ['daily_rate', 'overtime_rate', 'standard_start', 'standard_end', 'overtime_end', 'scheduled_break_start', 'scheduled_break_end', 'scheduled_break_minutes', 'grace_period_minutes', 'created_at', 'updated_at']);
+        if (value.late_deduction_per_minute !== undefined) {
+          requireNumber(value, 'late_deduction_per_minute', table, index);
+          if (Number(value.late_deduction_per_minute) < 0) {
+            throw new Error(`${table}[${index}] has a negative late deduction rate.`);
+          }
+        }
+        return pick(value, ['daily_rate', 'overtime_rate', 'late_deduction_per_minute', 'standard_start', 'standard_end', 'overtime_end', 'scheduled_break_start', 'scheduled_break_end', 'scheduled_break_minutes', 'grace_period_minutes', 'created_at', 'updated_at']);
       case 'dtr_entries':
         requireString(value, 'id', table, index);
         requireDate(value, 'work_date', table, index);

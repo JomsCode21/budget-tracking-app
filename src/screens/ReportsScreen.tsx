@@ -184,6 +184,12 @@ export default function ReportsScreen() {
         </View>
         <View style={s.chartCard}>
           <View style={s.chart}>
+            <View style={s.chartGrid} pointerEvents="none">
+              <View style={[s.chartGridLine, { top: '25%' }]} />
+              <View style={[s.chartGridLine, { top: '50%' }]} />
+              <View style={[s.chartGridLine, { top: '75%' }]} />
+              <View style={[s.chartGridLine, s.chartBaseline]} />
+            </View>
             {trend.map((t, index) => {
               const month = months[index];
               const active = month.y === ym.y && month.m === ym.m;
@@ -191,9 +197,6 @@ export default function ReportsScreen() {
                 <AnimatedPressable key={`${month.y}-${month.m}`} style={[s.col, active && s.activeCol]}
                   onPress={() => setYm(month)} accessibilityRole="button"
                   accessibilityLabel={`${MONTH_NAMES[month.m]} ${month.y}, income ${formatMoney(t.income, displayCurrency)}, expenses ${formatMoney(t.expense, displayCurrency)}`}>
-                  <Text style={[s.chartValue, active && s.activeChartValue]}>
-                    {formatMoney(Math.max(t.income, t.expense), displayCurrency)}
-                  </Text>
                   <View style={s.bars}>
                     <View style={[s.bar, { height: (t.income / maxValue) * CHART_H, backgroundColor: '#16845A' }]} />
                     <View style={[s.bar, { height: (t.expense / maxValue) * CHART_H, backgroundColor: '#D45B55' }]} />
@@ -321,14 +324,15 @@ const s = StyleSheet.create({
   expenseDot: { backgroundColor: '#D45B55' },
   legendText: { color: '#7C8496', fontSize: 10 },
   chartCard: { backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 18, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 12 },
-  chart: { alignItems: 'flex-end', flexDirection: 'row', height: CHART_H + 52, justifyContent: 'space-between' },
-  col: { alignItems: 'center', borderRadius: 12, flex: 1, height: CHART_H + 52, justifyContent: 'flex-end', marginHorizontal: 2, paddingBottom: 7, paddingTop: 3 },
+  chart: { alignItems: 'flex-end', flexDirection: 'row', height: CHART_H + 32, justifyContent: 'space-between', position: 'relative' },
+  chartGrid: { bottom: 25, left: 0, position: 'absolute', right: 0, top: 0 },
+  chartGridLine: { backgroundColor: '#ECEEF4', height: 1, left: 0, position: 'absolute', right: 0 },
+  chartBaseline: { backgroundColor: '#DDE1EA', bottom: 0 },
+  col: { alignItems: 'center', borderRadius: 12, flex: 1, height: CHART_H + 32, justifyContent: 'flex-end', marginHorizontal: 2, paddingBottom: 7 },
   activeCol: { backgroundColor: '#F1F3FF' },
-  bars: { alignItems: 'flex-end', flexDirection: 'row', gap: 3, height: CHART_H },
-  bar: { borderTopLeftRadius: 4, borderTopRightRadius: 4, minHeight: 2, width: 10 },
-  chartValue: { color: '#A0A6B6', fontSize: 8, fontWeight: '700', marginBottom: 4 },
-  activeChartValue: { color: '#5865D9' },
-  chartMonth: { color: '#697187', fontSize: 10, marginTop: 5 },
+  bars: { alignItems: 'flex-end', flexDirection: 'row', gap: 4, height: CHART_H },
+  bar: { borderTopLeftRadius: 5, borderTopRightRadius: 5, minHeight: 2, width: 13 },
+  chartMonth: { color: '#697187', fontSize: 10, marginTop: 7 },
   activeChartMonth: { color: '#5865D9', fontWeight: '800' },
   chartHint: { color: '#A0A6B6', fontSize: 10, marginTop: 4, textAlign: 'center' },
   categoryHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 9, marginTop: 20 },

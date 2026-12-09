@@ -19,10 +19,12 @@ import {
   formatTime12h,
   isValidDate,
   isValidTime,
+  lateDeductionAmount,
   lateMinutes,
   localTime12h,
   localTimestamp,
   maximumOvertimeMinutes,
+  proratedDailyPay,
   regularWorkMinutes,
   scheduledWorkMinutes,
   time12hTo24h,
@@ -45,6 +47,7 @@ const EMPTY_SETTINGS: DtrSettings = {
   scheduled_break_end: '11:00:00',
   scheduled_break_minutes: 60,
   grace_period_minutes: 0,
+  late_deduction_per_minute: 0,
 };
 
 const INCENTIVE_OPTIONS: { value: DtrIncentive | null; label: string }[] = [
@@ -114,6 +117,7 @@ export default function DtrScreen() {
   const [busy, setBusy] = useState(false);
   const [dailyRateText, setDailyRateText] = useState('');
   const [overtimeRateText, setOvertimeRateText] = useState('');
+  const [lateDeductionText, setLateDeductionText] = useState('');
   const [startText, setStartText] = useState('');
   const [endText, setEndText] = useState('');
   const [overtimeEndText, setOvertimeEndText] = useState('6:00 PM');
@@ -177,6 +181,7 @@ export default function DtrScreen() {
         record.scheduled_break_end,
       ) || Number(record.scheduled_break_minutes),
       grace_period_minutes: Number(record.grace_period_minutes),
+      late_deduction_per_minute: Number(record.late_deduction_per_minute ?? 0),
     } as DtrSettings : EMPTY_SETTINGS);
     setEntries((entriesResult.data ?? []) as DtrEntry[]);
     setCurrency(currencyInfo.base);
@@ -216,8 +221,13 @@ export default function DtrScreen() {
     0,
   );
   const totalLateMinutes = completedEntries.reduce((sum, entry) => sum + lateMinutes(entry, settings), 0);
+  const totalLateDeduction = completedEntries.reduce(
+    (sum, entry) => sum + lateDeductionAmount(entry, settings),
+    0,
+  );
   const regularPay = completedEntries.reduce(
-    (sum, entry) => sum + settings.daily_rate * resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
+    (sum, entry) => sum + proratedDailyPay(entry, settings) *
+      resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
     0,
   );
   const overtimePay = completedEntries.reduce(
@@ -228,11 +238,12 @@ export default function DtrScreen() {
   const incentiveReviewCount = completedEntries.filter(
     (entry) => resolveDtrIncentive(entry.work_date, entry.incentive_override).needsManualSelection,
   ).length;
-  const periodPay = regularPay + overtimePay;
+  const periodPay = regularPay + overtimePay - totalLateDeduction;
 
   function openSettings() {
     setDailyRateText(String(settings.daily_rate));
     setOvertimeRateText(String(settings.overtime_rate));
+    setLateDeductionText(String(settings.late_deduction_per_minute));
     setStartText(settings.standard_start ? formatTime12h(settings.standard_start) : '');
     setEndText(settings.standard_end ? formatTime12h(settings.standard_end) : '');
     setOvertimeEndText(settings.overtime_end ? formatTime12h(settings.overtime_end) : '6:00 PM');
@@ -348,13 +359,14 @@ export default function DtrScreen() {
   async function saveSettings() {
     const dailyRate = amountInput(dailyRateText);
     const overtimeRate = amountInput(overtimeRateText);
+    const lateDeduction = amountInput(lateDeductionText);
     const grace = Number(graceText);
     const startTime = startText.trim() ? time12hTo24h(startText) : null;
     const endTime = endText.trim() ? time12hTo24h(endText) : null;
     const overtimeEndTime = time12hTo24h(overtimeEndText);
     const breakStartTime = breakStartText.trim() ? time12hTo24h(breakStartText) : null;
     const breakEndTime = breakEndText.trim() ? time12hTo24h(breakEndText) : null;
-    if (dailyRate === null || overtimeRate === null) {
+    if (dailyRate === null || overtimeRate === null || lateDeduction === null) {
       Alert.alert('Check the rates', 'Enter valid amounts of zero or more (up to two decimal places).');
       return;
     }
@@ -386,6 +398,7 @@ export default function DtrScreen() {
       const { error } = await supabase.from('dtr_settings').upsert({
         daily_rate: dailyRate,
         overtime_rate: overtimeRate,
+        late_deduction_per_minute: lateDeduction,
         standard_start: startTime ? `${startTime}:00` : null,
         standard_end: endTime ? `${endTime}:00` : null,
         overtime_end: `${overtimeEndTime}:00`,
@@ -558,12 +571,12 @@ export default function DtrScreen() {
             </View>
           </View>
           <Text style={s.payDetail}>
-            Daily {formatMoney(regularPay, currency)} · OT {formatMoney(overtimePay, currency)}
+            Regular {formatMoney(regularPay, currency)} · OT {formatMoney(overtimePay, currency)} · Late deduction -{formatMoney(totalLateDeduction, currency)}
           </Text>
           <Text style={s.estimateHint}>
-            Estimate: one daily rate per completed day plus overtime at the entered hourly rate. No late or undertime deductions yet.
+            Estimate: regular pay is prorated by hours worked; overtime is paid at the entered hourly rate.
           </Text>
-          <Text style={s.scheduleHint}>Late {hourText(totalLateMinutes)} · Undertime {hourText(totalUndertimeMinutes)}</Text>
+          <Text style={s.scheduleHint}>Late {totalLateMinutes}m · Undertime {hourText(totalUndertimeMinutes)}</Text>
           {incentiveReviewCount > 0 && (
             <Text style={s.scheduleHint}>
               Select an incentive manually for {incentiveReviewCount} day(s) needing holiday/rest-day review.
@@ -640,8 +653,11 @@ export default function DtrScreen() {
           const isComplete = Boolean(entry.clock_out_at);
           const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
           const pay = isComplete
-            ? (settings.daily_rate + (overtime / 60) * settings.overtime_rate) * incentive.multiplier
+            ? (proratedDailyPay(entry, settings, clock) + (overtime / 60) * settings.overtime_rate) *
+              incentive.multiplier - lateDeductionAmount(entry, settings)
             : 0;
+          const late = isComplete ? lateMinutes(entry, settings) : 0;
+          const lateDeduction = isComplete ? lateDeductionAmount(entry, settings) : 0;
           return (
             <View key={entry.id} style={[s.entryCard, !isComplete && s.openEntry]}>
               <View style={s.entryTop}>
@@ -672,8 +688,10 @@ export default function DtrScreen() {
                   {incentive.label}
                 </Text>
                 {isComplete && undertime > 0 && <Text style={s.lateBadge}>Undertime {hourText(undertime)}</Text>}
-                {isComplete && lateMinutes(entry, settings) > 0 && (
-                  <Text style={s.lateBadge}>Late {hourText(lateMinutes(entry, settings))}</Text>
+                {late > 0 && (
+                  <Text style={s.lateBadge}>
+                    Late {late}m · -{formatMoney(lateDeduction, currency)}
+                  </Text>
                 )}
               </View>
               {entry.note ? <Text style={s.entryNote} numberOfLines={2}>{entry.note}</Text> : null}
@@ -721,6 +739,8 @@ export default function DtrScreen() {
               <TextInput value={dailyRateText} onChangeText={setDailyRateText} keyboardType="decimal-pad" style={s.input} placeholder="0.00" />
               <Text style={s.fieldLabel}>Overtime rate ({currency} per hour)</Text>
               <TextInput value={overtimeRateText} onChangeText={setOvertimeRateText} keyboardType="decimal-pad" style={s.input} placeholder="0.00" />
+              <Text style={s.fieldLabel}>Late deduction ({currency} per minute)</Text>
+              <TextInput value={lateDeductionText} onChangeText={setLateDeductionText} keyboardType="decimal-pad" style={s.input} placeholder="0.00" />
               <Text style={s.formSection}>Work schedule (optional)</Text>
               <Text style={s.formHint}>Enter times with AM or PM. For calculations, punch times are rounded down to the hour and partial hours are ignored. Early clock-in is not counted. Your scheduled unpaid break is deducted automatically. Overtime starts at the expected end and stops at the cutoff.</Text>
               <View style={s.inputPair}>
@@ -751,6 +771,7 @@ export default function DtrScreen() {
                   <TextInput value={graceText} onChangeText={setGraceText} keyboardType="number-pad" style={s.input} />
                 </View>
               </View>
+              <Text style={s.formHint}>Late deductions are calculated for each minute after the expected start time and grace period.</Text>
               <ActionButton title={busy ? 'Saving...' : 'Save settings'} icon="checkmark" onPress={() => { void saveSettings(); }} disabled={busy} />
             </ScrollView>
           </KeyboardAvoidingView>
