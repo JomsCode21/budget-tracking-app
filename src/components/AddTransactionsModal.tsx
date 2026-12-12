@@ -5,14 +5,9 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  View,
 } from 'react-native';
-import { AnimatedView, SafeAreaView } from './ThemedNative';
+import { AnimatedView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from './ThemedNative';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerChangeEvent } from '@react-native-community/datetimepicker';
 import { supabase } from '../lib/supabase';
@@ -41,9 +36,11 @@ function Chip({
   onPress: () => void;
   icon?: React.ComponentProps<typeof Ionicons>['name'];
 }) {
+  const { isDark } = useThemeMode();
+
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.chip, active && s.chipActive, pressed && s.pressed]}>
-      {icon ? <Ionicons name={icon} size={16} color={active ? '#FFFFFF' : '#697187'} /> : null}
+      {icon ? <Ionicons name={icon} size={16} color={active ? '#FFFFFF' : isDark ? '#B0B6C7' : '#697187'} /> : null}
       <Text style={active ? s.chipTextActive : s.chipText}>{label}</Text>
       {active ? <Ionicons name="checkmark" size={16} color="#FFFFFF" /> : null}
     </Pressable>
@@ -133,7 +130,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                   <Text style={s.title}>Add transaction</Text>
                 </View>
                 <AnimatedPressable onPress={onClose} style={s.closeButton} accessibilityRole="button" accessibilityLabel="Close">
-                  <Ionicons name="close" size={21} color="#697187" />
+                  <Ionicons name="close" size={21} color={isDark ? '#B0B6C7' : '#697187'} />
                 </AnimatedPressable>
               </View>
 
@@ -186,7 +183,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
 
               <Text style={s.label}>Date</Text>
               <View style={s.inputShell}>
-                <Ionicons name="calendar-outline" size={18} color="#7C8496" style={s.inputIcon} />
+                <Ionicons name="calendar-outline" size={18} color={isDark ? '#AAB0C0' : '#7C8496'} style={s.inputIcon} />
                 <TextInput style={s.input} value={date} onChangeText={setDate} autoCapitalize="none"
                   keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" placeholderTextColor="#AEB6C5"
                   accessibilityLabel="Transaction date" />
@@ -216,7 +213,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
 
               <Text style={s.label}>Note <Text style={s.optional}>(optional)</Text></Text>
               <View style={s.inputShell}>
-                <Ionicons name="document-text-outline" size={18} color="#7C8496" style={s.inputIcon} />
+                <Ionicons name="document-text-outline" size={18} color={isDark ? '#AAB0C0' : '#7C8496'} style={s.inputIcon} />
                 <TextInput style={s.input} placeholder="What was this for?" placeholderTextColor="#AEB6C5"
                   value={note} onChangeText={setNote} accessibilityLabel="Transaction note" />
               </View>
