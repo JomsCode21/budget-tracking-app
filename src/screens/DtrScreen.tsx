@@ -30,7 +30,7 @@ import {
   undertimeMinutes,
 } from '../lib/dtr';
 import { dtrPeriodForDate, formatDtrPeriod, shiftDtrPeriod } from '../lib/dtrPeriods';
-import { resolveDtrIncentive } from '../lib/dtrIncentives';
+import { DTR_WEEKDAYS, resolveDtrIncentive } from '../lib/dtrIncentives';
 import { exportDtrCsv } from '../lib/export';
 import { supabase } from '../lib/supabase';
 import { DtrEntry, DtrIncentive, DtrSettings } from '../types';
@@ -47,6 +47,7 @@ const EMPTY_SETTINGS: DtrSettings = {
   scheduled_break_minutes: 60,
   grace_period_minutes: 0,
   late_deduction_per_minute: 0,
+  rest_day: 0,
 };
 
 const INCENTIVE_OPTIONS: { value: DtrIncentive | null; label: string }[] = [
@@ -123,12 +124,14 @@ export default function DtrScreen() {
   const [breakStartText, setBreakStartText] = useState('');
   const [breakEndText, setBreakEndText] = useState('');
   const [graceText, setGraceText] = useState('');
+  const [restDay, setRestDay] = useState(0);
   const [dateText, setDateText] = useState('');
   const [clockInText, setClockInText] = useState('');
   const [clockOutText, setClockOutText] = useState('');
   const [breakText, setBreakText] = useState('');
   const [overtimeText, setOvertimeText] = useState('');
   const [incentiveOverride, setIncentiveOverride] = useState<DtrIncentive | null>(null);
+  const [incentiveAmountText, setIncentiveAmountText] = useState('0');
   const [noteText, setNoteText] = useState('');
   const period = useMemo(() => dtrPeriodForDate(periodStart), [periodStart]);
   const periodOptions = useMemo(() => {
@@ -181,8 +184,12 @@ export default function DtrScreen() {
       ) || Number(record.scheduled_break_minutes),
       grace_period_minutes: Number(record.grace_period_minutes),
       late_deduction_per_minute: Number(record.late_deduction_per_minute ?? 0),
+      rest_day: Number(record.rest_day ?? 0),
     } as DtrSettings : EMPTY_SETTINGS);
-    setEntries((entriesResult.data ?? []) as DtrEntry[]);
+    setEntries(((entriesResult.data ?? []) as DtrEntry[]).map((entry) => ({
+      ...entry,
+      incentive_amount: Number(entry.incentive_amount ?? 0),
+    })));
     setCurrency(currencyInfo.base);
     const activeRows = (activeResult.data ?? []) as DtrEntry[];
     setActiveConflict(activeRows.length > 1);
@@ -226,18 +233,30 @@ export default function DtrScreen() {
   );
   const regularPay = completedEntries.reduce(
     (sum, entry) => sum + proratedDailyPay(entry, settings) *
-      resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
+      resolveDtrIncentive(entry.work_date, entry.incentive_override, settings.rest_day).multiplier,
     0,
   );
   const overtimePay = completedEntries.reduce(
     (sum, entry) => sum + (creditedOvertimeMinutes(entry, settings) / 60) *
-      settings.overtime_rate * resolveDtrIncentive(entry.work_date, entry.incentive_override).multiplier,
+      settings.overtime_rate * resolveDtrIncentive(
+        entry.work_date,
+        entry.incentive_override,
+        settings.rest_day,
+      ).multiplier,
+    0,
+  );
+  const incentiveAmountTotal = completedEntries.reduce(
+    (sum, entry) => sum + entry.incentive_amount,
     0,
   );
   const incentiveReviewCount = completedEntries.filter(
-    (entry) => resolveDtrIncentive(entry.work_date, entry.incentive_override).needsManualSelection,
+    (entry) => resolveDtrIncentive(
+      entry.work_date,
+      entry.incentive_override,
+      settings.rest_day,
+    ).needsManualSelection,
   ).length;
-  const periodPay = regularPay + overtimePay - totalLateDeduction;
+  const periodPay = regularPay + overtimePay + incentiveAmountTotal - totalLateDeduction;
 
   function openSettings() {
     setDailyRateText(String(settings.daily_rate));
@@ -249,6 +268,7 @@ export default function DtrScreen() {
     setBreakStartText(settings.scheduled_break_start ? formatTime12h(settings.scheduled_break_start) : '');
     setBreakEndText(settings.scheduled_break_end ? formatTime12h(settings.scheduled_break_end) : '');
     setGraceText(String(settings.grace_period_minutes));
+    setRestDay(settings.rest_day);
     setShowSettings(true);
   }
 
@@ -261,6 +281,7 @@ export default function DtrScreen() {
     setBreakText('0');
     setOvertimeText('');
     setIncentiveOverride(null);
+    setIncentiveAmountText('0');
     setNoteText('');
     setShowEntry(true);
   }
@@ -276,6 +297,7 @@ export default function DtrScreen() {
       String(creditedOvertimeMinutes(entry, settings) / 60),
     );
     setIncentiveOverride(entry.incentive_override ?? null);
+    setIncentiveAmountText(String(entry.incentive_amount ?? 0));
     setNoteText(entry.note ?? '');
     setShowEntry(true);
   }
@@ -405,6 +427,7 @@ export default function DtrScreen() {
         scheduled_break_end: breakEndTime ? `${breakEndTime}:00` : null,
         scheduled_break_minutes: scheduledBreak,
         grace_period_minutes: grace,
+        rest_day: restDay,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'user_id' });
       if (error) throw error;
@@ -443,6 +466,11 @@ export default function DtrScreen() {
       return;
     }
     const overtimeMinutesValue = overtimeHours === null ? null : overtimeHours * 60;
+    const incentiveAmount = incentiveAmountText.trim() ? amountInput(incentiveAmountText) : 0;
+    if (incentiveAmount === null) {
+      Alert.alert('Check the incentive amount', 'Enter a valid amount of zero or more (up to two decimal places).');
+      return;
+    }
     const maximumOvertime = maximumOvertimeMinutes(settings);
     if (overtimeMinutesValue !== null && overtimeMinutesValue > (maximumOvertime ?? 1440)) {
       Alert.alert('Overtime exceeds the cutoff', 'Overtime cannot go beyond the configured cutoff time.');
@@ -466,6 +494,7 @@ export default function DtrScreen() {
         break_minutes: breakMinutes,
         overtime_minutes: overtimeMinutesValue,
         incentive_override: incentiveOverride,
+        incentive_amount: incentiveAmount,
         note: noteText.trim() || null,
         updated_at: new Date().toISOString(),
       };
@@ -513,7 +542,7 @@ export default function DtrScreen() {
 
   const scheduledMinutes = scheduledWorkMinutes(settings);
   const entryIncentive = isValidDate(dateText)
-    ? resolveDtrIncentive(dateText, incentiveOverride)
+    ? resolveDtrIncentive(dateText, incentiveOverride, settings.rest_day)
     : null;
 
   return (
@@ -570,7 +599,7 @@ export default function DtrScreen() {
             </View>
           </View>
           <Text style={s.payDetail}>
-            Regular {formatMoney(regularPay, currency)} · OT {formatMoney(overtimePay, currency)} · Late deduction -{formatMoney(totalLateDeduction, currency)}
+            Regular {formatMoney(regularPay, currency)} · OT {formatMoney(overtimePay, currency)} · Incentives {formatMoney(incentiveAmountTotal, currency)} · Late deduction -{formatMoney(totalLateDeduction, currency)}
           </Text>
           <Text style={s.estimateHint}>
             Estimate: regular pay is prorated by hours worked; overtime is paid at the entered hourly rate.
@@ -650,10 +679,14 @@ export default function DtrScreen() {
           const overtime = creditedOvertimeMinutes(entry, settings, clock);
           const undertime = undertimeMinutes(entry, settings, clock);
           const isComplete = Boolean(entry.clock_out_at);
-          const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
+          const incentive = resolveDtrIncentive(
+            entry.work_date,
+            entry.incentive_override,
+            settings.rest_day,
+          );
           const pay = isComplete
             ? (proratedDailyPay(entry, settings, clock) + (overtime / 60) * settings.overtime_rate) *
-              incentive.multiplier - lateDeductionAmount(entry, settings)
+              incentive.multiplier + entry.incentive_amount - lateDeductionAmount(entry, settings)
             : 0;
           const late = isComplete ? lateMinutes(entry, settings) : 0;
           const lateDeduction = isComplete ? lateDeductionAmount(entry, settings) : 0;
@@ -686,6 +719,11 @@ export default function DtrScreen() {
                 <Text style={[s.entryMeta, incentive.needsManualSelection && s.incentiveWarning]}>
                   {incentive.label}
                 </Text>
+                {isComplete && entry.incentive_amount > 0 && (
+                  <Text style={s.entryMeta}>
+                    Incentive {formatMoney(entry.incentive_amount, currency)}
+                  </Text>
+                )}
                 {isComplete && undertime > 0 && <Text style={s.lateBadge}>Undertime {hourText(undertime)}</Text>}
                 {late > 0 && (
                   <Text style={s.lateBadge}>
@@ -764,6 +802,32 @@ export default function DtrScreen() {
                   <TextInput value={breakEndText} onChangeText={setBreakEndText} style={s.input} placeholder="11:00 AM" maxLength={8} />
                 </View>
               </View>
+              <Text style={s.fieldLabel}>Weekly rest day</Text>
+              <View style={s.incentiveOptions}>
+                {DTR_WEEKDAYS.map((day, index) => {
+                  const selected = restDay === index;
+                  return (
+                    <AnimatedPressable
+                      key={day}
+                      onPress={() => setRestDay(index)}
+                      style={[s.incentiveOption, selected && s.selectedIncentiveOption]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set ${day} as weekly rest day`}
+                      accessibilityState={{ selected }}
+                    >
+                      <Text style={[
+                        s.incentiveOptionText,
+                        selected && s.selectedIncentiveOptionText,
+                      ]}>
+                        {day.slice(0, 3)}
+                      </Text>
+                    </AnimatedPressable>
+                  );
+                })}
+              </View>
+              <Text style={s.formHint}>
+                Automatic rest-day pay uses this day. Sunday remains selected for existing settings unless changed.
+              </Text>
               <View style={s.inputPair}>
                 <View style={s.inputHalf}>
                   <Text style={s.fieldLabel}>Late grace (min)</Text>
@@ -822,7 +886,18 @@ export default function DtrScreen() {
                 ))}
               </View>
               <Text style={s.formHint}>
-                Automatic uses Sunday rest days (+30%), special non-working holidays (+30%), and regular holidays (double pay) for 2026–2027. Set local or unlisted holidays manually. Incentives apply to daily and overtime pay.
+                Automatic uses your selected rest day (+30%), special non-working holidays (+30%), and regular holidays (double pay) for 2026–2027. Set local or unlisted holidays manually. Incentives apply to daily and overtime pay.
+              </Text>
+              <Text style={s.fieldLabel}>Incentive ({currency})</Text>
+              <TextInput
+                value={incentiveAmountText}
+                onChangeText={setIncentiveAmountText}
+                keyboardType="decimal-pad"
+                style={s.input}
+                placeholder="0.00"
+              />
+              <Text style={s.formHint}>
+                This is added on top of the selected pay rate.
               </Text>
               {entryIncentive && (
                 <Text style={[

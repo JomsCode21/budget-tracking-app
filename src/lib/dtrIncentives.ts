@@ -53,6 +53,15 @@ const HOLIDAYS: Record<string, Holiday> = {
 };
 
 const CALENDAR_YEARS = new Set(['2026', '2027']);
+export const DTR_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
 
 function incentiveDetails(incentive: DtrIncentive): { multiplier: number; label: string } {
   switch (incentive) {
@@ -68,12 +77,14 @@ function incentiveDetails(incentive: DtrIncentive): { multiplier: number; label:
 export function resolveDtrIncentive(
   workDate: string,
   override: DtrIncentive | null,
+  restDay = 0,
 ): DtrIncentiveResolution {
   const year = workDate.slice(0, 4);
   const holiday = HOLIDAYS[workDate] ?? null;
   const [dateYear, month, day] = workDate.split('-').map(Number);
   const weekday = new Date(Date.UTC(dateYear, month - 1, day)).getUTCDay();
-  const isRestDay = weekday === 0;
+  const isRestDay = weekday === restDay;
+  const restDayName = DTR_WEEKDAYS[restDay] ?? DTR_WEEKDAYS[0];
 
   if (override !== null) {
     const details = incentiveDetails(override);
@@ -99,7 +110,7 @@ export function resolveDtrIncentive(
     return {
       incentive: 'none',
       multiplier: 1,
-      label: `${holiday.name} + Sunday rest day; select incentive`,
+      label: `${holiday.name} + ${restDayName} rest day; select incentive`,
       needsManualSelection: true,
     };
   }
@@ -113,7 +124,7 @@ export function resolveDtrIncentive(
   const reason = holiday
     ? `${holiday.name}: ${details.label}`
     : isRestDay
-      ? `Sunday rest day: ${details.label}`
+      ? `${restDayName} rest day: ${details.label}`
       : `Automatic: ${details.label}`;
 
   return {

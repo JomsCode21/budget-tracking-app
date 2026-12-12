@@ -67,6 +67,7 @@ export type DtrSettings = {
   scheduled_break_minutes: number;
   grace_period_minutes: number;
   late_deduction_per_minute: number;
+  rest_day: number;
 };
 
 export type DtrIncentive = 'none' | 'premium_30' | 'double';
@@ -80,5 +81,6 @@ export type DtrEntry = {
   break_minutes: number;
   overtime_minutes: number | null;
   incentive_override: DtrIncentive | null;
+  incentive_amount: number;
   note: string | null;
 };

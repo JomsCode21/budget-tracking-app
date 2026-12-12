@@ -137,6 +137,7 @@ export async function exportDtrCsv(
   const header = [
     'Date', 'Clock In', 'Clock Out', 'Break Minutes', 'Regular Hours',
     'Late Minutes', 'Undertime Hours', 'Overtime Hours', 'Incentive', 'Daily Pay',
+    'Fixed Incentive',
     'Late Deduction',
     'Overtime Pay', 'Total Pay', 'Currency', 'Note',
   ];
@@ -148,9 +149,14 @@ export async function exportDtrCsv(
     const lateDeduction = completed ? lateDeductionAmount(entry, settings) : 0;
     const undertime = completed ? undertimeMinutes(entry, settings) : 0;
     const overtime = completed ? creditedOvertimeMinutes(entry, settings) : 0;
-    const incentive = resolveDtrIncentive(entry.work_date, entry.incentive_override);
+    const incentive = resolveDtrIncentive(
+      entry.work_date,
+      entry.incentive_override,
+      settings.rest_day,
+    );
     const dailyPay = completed ? proratedDailyPay(entry, settings) * incentive.multiplier : 0;
     const overtimePay = (overtime / 60) * Number(settings.overtime_rate) * incentive.multiplier;
+    const incentiveAmount = completed ? Number(entry.incentive_amount ?? 0) : 0;
     lines.push([
       csvText(entry.work_date),
       csvText(localTime(entry.clock_in_at)),
@@ -162,9 +168,10 @@ export async function exportDtrCsv(
       (overtime / 60).toFixed(2),
       csvText(incentive.label),
       dailyPay.toFixed(2),
+      incentiveAmount.toFixed(2),
       lateDeduction.toFixed(2),
       overtimePay.toFixed(2),
-      (dailyPay + overtimePay - lateDeduction).toFixed(2),
+      (dailyPay + overtimePay + incentiveAmount - lateDeduction).toFixed(2),
       csvText(currency),
       csvText(entry.note),
     ].join(','));

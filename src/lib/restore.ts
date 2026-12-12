@@ -176,7 +176,13 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
             throw new Error(`${table}[${index}] has a negative late deduction rate.`);
           }
         }
-        return pick(value, ['daily_rate', 'overtime_rate', 'late_deduction_per_minute', 'standard_start', 'standard_end', 'overtime_end', 'scheduled_break_start', 'scheduled_break_end', 'scheduled_break_minutes', 'grace_period_minutes', 'created_at', 'updated_at']);
+        if (value.rest_day !== undefined) {
+          requireNumber(value, 'rest_day', table, index);
+          if (!Number.isInteger(Number(value.rest_day)) || Number(value.rest_day) < 0 || Number(value.rest_day) > 6) {
+            throw new Error(`${table}[${index}] has an invalid rest_day.`);
+          }
+        }
+        return pick(value, ['daily_rate', 'overtime_rate', 'late_deduction_per_minute', 'standard_start', 'standard_end', 'overtime_end', 'scheduled_break_start', 'scheduled_break_end', 'scheduled_break_minutes', 'grace_period_minutes', 'rest_day', 'created_at', 'updated_at']);
       case 'dtr_entries':
         requireString(value, 'id', table, index);
         requireDate(value, 'work_date', table, index);
@@ -202,8 +208,14 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
           value.incentive_override !== 'double') {
           throw new Error(`${table}[${index}] has an invalid incentive_override.`);
         }
+        if (value.incentive_amount !== undefined) {
+          requireNumber(value, 'incentive_amount', table, index);
+          if (Number(value.incentive_amount) < 0) {
+            throw new Error(`${table}[${index}] has a negative incentive_amount.`);
+          }
+        }
         requireNullableString(value, 'note', table, index);
-        return pick(value, ['id', 'work_date', 'clock_in_at', 'clock_out_at', 'break_started_at', 'break_minutes', 'overtime_minutes', 'incentive_override', 'note', 'created_at', 'updated_at']);
+        return pick(value, ['id', 'work_date', 'clock_in_at', 'clock_out_at', 'break_started_at', 'break_minutes', 'overtime_minutes', 'incentive_override', 'incentive_amount', 'note', 'created_at', 'updated_at']);
       default:
         throw new Error(`Unsupported backup table: ${table}.`);
     }
