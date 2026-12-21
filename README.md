@@ -10,7 +10,7 @@ Budgetora is a personal finance and work-hours tracker built with Expo, React Na
 - Set category budgets and monitor spending against them.
 - Create savings goals, record deposits or withdrawals, and archive completed goals for later.
 - Manage cash, bank, and e-wallet accounts.
-- Schedule weekly or monthly recurring transactions.
+- Schedule weekly or monthly recurring transactions, mark monthly expenses paid early or pay off limited plans in full, and find completed plans in the archive.
 - Receive local reminders at 9:00 AM the day before and on each due date (iOS/Android; notification permission required).
 - Configure currencies and view converted totals.
 - Track work hours, breaks, lateness, overtime, and DTR pay incentives, including fixed per-entry bonuses alongside percentage or double-pay rates. Choose a weekly rest day for automatic incentives. Automatic Philippine national holiday data covers 2026–2027; local and unlisted holidays can be set per entry.

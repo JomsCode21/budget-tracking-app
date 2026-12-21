@@ -18,7 +18,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { ensureDefaultCategories } from '../lib/categories';
 import { nextOccurrence, todayLocal } from '../lib/dates';
-import { syncRecurring } from '../lib/recurring';
+import { markRecurringPaidEarly, markRecurringPaidInFull, syncRecurring } from '../lib/recurring';
 import { CurrencyInfo, convertToCurrency, formatMoney, getCurrencySymbol, loadCurrency } from '../lib/currency';
 import { Account, Category, Kind, RecurringRule } from '../types';
 import AnimatedPressable from '../components/AnimatedPressable';
@@ -82,6 +82,7 @@ function formatDueDate(value: string) {
 export default function RecurringScreen() {
   const { currency: displayCurrency } = useDisplayCurrency();
   const [rules, setRules] = useState<RecurringRule[]>([]);
+  const [todayPaymentRuleIds, setTodayPaymentRuleIds] = useState<Set<string>>(new Set());
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [cur, setCur] = useState<CurrencyInfo>({ base: 'PHP', rates: {} });
@@ -91,6 +92,9 @@ export default function RecurringScreen() {
   const [busyRuleId, setBusyRuleId] = useState<string | null>(null);
   const [show, setShow] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [paymentChoiceRule, setPaymentChoiceRule] = useState<RecurringRule | null>(null);
+  const [payoffRule, setPayoffRule] = useState<RecurringRule | null>(null);
+  const [payoffAmount, setPayoffAmount] = useState('');
 
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -99,12 +103,14 @@ export default function RecurringScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [start, setStart] = useState(todayLocal());
+  const [monthsToPay, setMonthsToPay] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       await ensureDefaultCategories();
-      const [r, a, c, currency] = await Promise.all([
+      const today = todayLocal();
+      const [r, a, c, t, currency] = await Promise.all([
         supabase
           .from('recurring_rules')
           .select('*, categories(name), accounts(name, currency)')
@@ -112,15 +118,25 @@ export default function RecurringScreen() {
           .order('next_due'),
         supabase.from('accounts').select('*').is('deleted_at', null).order('created_at'),
         supabase.from('categories').select('*').is('deleted_at', null).order('name'),
+        supabase
+          .from('transactions')
+          .select('recurring_rule_id')
+          .eq('occurred_on', today)
+          .not('recurring_rule_id', 'is', null),
         loadCurrency(),
       ]);
-      const err = r.error || a.error || c.error;
+      const err = r.error || a.error || c.error || t.error;
       if (err) {
         setLoadError(err.message);
         return;
       }
       setLoadError(null);
       setRules(r.data as unknown as RecurringRule[]);
+      setTodayPaymentRuleIds(new Set(
+        (t.data ?? [])
+          .map((transaction) => transaction.recurring_rule_id)
+          .filter((ruleId): ruleId is string => typeof ruleId === 'string'),
+      ));
       setAccounts(a.data as Account[]);
       setCategories(c.data as Category[]);
       setCur(currency);
@@ -150,6 +166,7 @@ export default function RecurringScreen() {
     setCategoryId(null);
     setAccountId(accounts[0].id);
     setStart(todayLocal());
+    setMonthsToPay('');
     setShowDatePicker(false);
     setShow(true);
   }
@@ -165,6 +182,16 @@ export default function RecurringScreen() {
     if (!Number.isFinite(value) || value <= 0) return Alert.alert('Invalid amount', 'Enter an amount greater than 0.');
     if (!accountId) return Alert.alert('Pick an account', 'Choose where this item should be recorded.');
     if (!isValidDate(start)) return Alert.alert('Invalid date', 'Choose a valid first due date.');
+    const months = monthsToPay.trim();
+    const paymentLimit = kind === 'expense' && frequency === 'monthly' && months
+      ? Number(months)
+      : null;
+    if (
+      paymentLimit !== null &&
+      (!/^\d+$/.test(months) || !Number.isSafeInteger(paymentLimit) || paymentLimit <= 0)
+    ) {
+      return Alert.alert('Invalid number of months', 'Enter a whole number greater than 0.');
+    }
 
     setSaving(true);
     try {
@@ -177,6 +204,9 @@ export default function RecurringScreen() {
         frequency,
         anchor_day: Number(start.slice(8, 10)),
         next_due: start,
+        payment_limit: paymentLimit,
+        payments_made: 0,
+        archived_at: null,
       });
       if (error) {
         Alert.alert('Save failed', error.message);
@@ -244,14 +274,85 @@ export default function RecurringScreen() {
     }
   }
 
+  async function markPaidEarly(rule: RecurringRule) {
+    setBusyRuleId(rule.id);
+    try {
+      await markRecurringPaidEarly(rule.id, todayLocal());
+      setPaymentChoiceRule(null);
+      try {
+        await syncRecurring();
+      } catch (error: unknown) {
+        Alert.alert(
+          'Payment recorded, but reminders could not sync',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      await load();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('already recorded on that date')) {
+        setTodayPaymentRuleIds((current) => new Set(current).add(rule.id));
+        setPaymentChoiceRule(null);
+        Alert.alert(
+          'Payment already recorded today',
+          'Only one payment transaction for this recurring item can be recorded per day.',
+        );
+      } else {
+        Alert.alert('Payment failed', message);
+      }
+    } finally {
+      setBusyRuleId(null);
+    }
+  }
+
+  function choosePayment(rule: RecurringRule) {
+    setPaymentChoiceRule(rule);
+  }
+
+  async function payOffInFull() {
+    if (!payoffRule) return;
+    const value = Number(payoffAmount.trim().replace(',', '.'));
+    if (!Number.isFinite(value) || value <= 0) {
+      Alert.alert('Invalid payoff amount', 'Enter an amount greater than 0.');
+      return;
+    }
+
+    setBusyRuleId(payoffRule.id);
+    try {
+      await markRecurringPaidInFull(payoffRule.id, todayLocal(), value);
+      setPayoffRule(null);
+      try {
+        await syncRecurring();
+      } catch (error: unknown) {
+        Alert.alert(
+          'Payment recorded, but reminders could not sync',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      await load();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('already recorded on that date')) {
+        setTodayPaymentRuleIds((current) => new Set(current).add(payoffRule.id));
+        setPayoffRule(null);
+        Alert.alert(
+          'Payment already recorded today',
+          'Only one payment transaction for this recurring item can be recorded per day.',
+        );
+      } else {
+        Alert.alert('Payoff failed', message);
+      }
+    } finally {
+      setBusyRuleId(null);
+    }
+  }
+
   async function deleteRule(rule: RecurringRule) {
     setBusyRuleId(rule.id);
     try {
-      const now = new Date().toISOString();
-      const { error } = await supabase
-        .from('recurring_rules')
-        .update({ deleted_at: now, updated_at: now })
-        .eq('id', rule.id);
+      const { error } = await supabase.rpc('delete_recurring_rule', {
+        p_rule_id: rule.id,
+      });
       if (error) {
         Alert.alert('Delete failed', error.message);
         return;
@@ -270,16 +371,142 @@ export default function RecurringScreen() {
   }
 
   function confirmDelete(rule: RecurringRule) {
-    Alert.alert('Delete recurring item?', `${rule.name}\nPast transactions will be kept.`, [
+    Alert.alert(
+      'Delete recurring item permanently?',
+      `${rule.name}\nThis also deletes its generated transactions. This can’t be undone.`,
+      [
       { text: 'Keep item', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { void deleteRule(rule); } },
-    ]);
+      ],
+    );
+  }
+
+  function renderRule(item: RecurringRule, archived = false) {
+    const amountValue = convertToCurrency(
+      Number(item.amount),
+      item.accounts?.currency,
+      displayCurrency,
+      cur,
+    );
+    const isIncome = item.kind === 'income';
+    const accountName = item.accounts?.name ?? 'Account unavailable';
+    const categoryName = item.categories?.name ?? 'Uncategorized';
+    const paymentRecordedToday = todayPaymentRuleIds.has(item.id);
+    const canRecordPayment = !archived &&
+      item.active &&
+      item.kind === 'expense' &&
+      item.frequency === 'monthly' &&
+      item.next_due > todayLocal() &&
+      !paymentRecordedToday;
+    return (
+      <View style={[s.ruleCard, !item.active && s.ruleCardPaused, archived && s.ruleCardArchived]}>
+        <View style={s.ruleTop}>
+          <View style={[s.kindIcon, isIncome ? s.incomeIcon : s.expenseIcon]}>
+            <Ionicons
+              name={isIncome ? 'arrow-down-outline' : 'arrow-up-outline'}
+              size={19}
+              color={isIncome ? '#16845A' : '#D45B55'}
+            />
+          </View>
+          <View style={s.ruleHeading}>
+            <Text style={s.ruleName} numberOfLines={1}>{item.name}</Text>
+            <Text style={s.ruleSubheading} numberOfLines={1}>
+              {categoryName} · {item.frequency === 'weekly' ? 'Every week' : 'Every month'}
+            </Text>
+          </View>
+          <Text style={[s.ruleAmount, isIncome ? s.incomeAmount : s.expenseAmount]}>
+            {isIncome ? '+' : '−'}{formatMoney(amountValue, displayCurrency)}
+          </Text>
+        </View>
+
+        <View style={s.ruleMeta}>
+          <Ionicons name="wallet-outline" size={15} color="#858CA0" />
+          <Text style={s.accountName} numberOfLines={1}>{accountName}</Text>
+          <View style={s.statusBadge}>
+            <View style={[s.statusDot, archived ? s.archivedDot : item.active ? s.activeDot : s.pausedDot]} />
+            <Text style={archived ? s.archivedStatus : item.active ? s.activeStatus : s.pausedStatus}>
+              {archived ? 'Archived' : item.active ? 'Active' : 'Paused'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={s.ruleFooter}>
+          <View style={s.nextDue}>
+            <Text style={s.nextDueLabel}>
+              {archived ? 'PAYMENTS' : item.active ? 'NEXT DUE' : 'NEXT DATE'}
+            </Text>
+            <Text style={s.nextDueDate}>
+              {archived
+                ? `${item.payments_made} of ${item.payment_limit} complete`
+                : formatDueDate(item.next_due)}
+            </Text>
+          </View>
+          <View style={s.ruleActions}>
+            {archived ? (
+              <Pressable
+                onPress={() => confirmDelete(item)}
+                disabled={busyRuleId === item.id}
+                style={({ pressed }) => [s.deleteButton, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete archived ${item.name}`}
+              >
+                <Ionicons name="trash-outline" size={18} color="#D45B55" />
+              </Pressable>
+            ) : (
+              <>
+                <Text style={s.pauseLabel}>{item.active ? 'On' : 'Off'}</Text>
+                <Switch
+                  value={item.active}
+                  onValueChange={(value) => { void toggle(item, value); }}
+                  disabled={busyRuleId === item.id}
+                  trackColor={{ false: '#D9DDE7', true: '#A8B0F0' }}
+                  thumbColor={item.active ? '#5865D9' : '#FFFFFF'}
+                  accessibilityLabel={`${item.active ? 'Pause' : 'Resume'} ${item.name}`}
+                />
+                <Pressable
+                  onPress={() => confirmDelete(item)}
+                  disabled={busyRuleId === item.id}
+                  style={({ pressed }) => [s.deleteButton, pressed && s.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${item.name}`}
+                >
+                  <Ionicons name="trash-outline" size={18} color="#D45B55" />
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+        {canRecordPayment ? (
+          <AnimatedPressable
+            onPress={() => choosePayment(item)}
+            disabled={busyRuleId === item.id}
+            style={[s.markPaidButton, busyRuleId === item.id && s.disabledButton]}
+            accessibilityRole="button"
+            accessibilityLabel={`Record payment for ${item.name}`}
+          >
+            <Ionicons name="checkmark-circle-outline" size={18} color="#16845A" />
+            <Text style={s.markPaidText}>
+              {busyRuleId === item.id
+                ? 'Recording payment...'
+                : item.payment_limit === null ? 'Mark paid today' : 'Record payment'}
+            </Text>
+          </AnimatedPressable>
+        ) : !archived && paymentRecordedToday && item.kind === 'expense' && item.frequency === 'monthly' ? (
+          <View style={s.paidTodayNotice}>
+            <Ionicons name="checkmark-circle" size={17} color="#16845A" />
+            <Text style={s.paidTodayText}>Payment already recorded today</Text>
+          </View>
+        ) : null}
+      </View>
+    );
   }
 
   const visibleCategories = categories.filter((category) => category.kind === kind);
   const selectedAccount = accounts.find((account) => account.id === accountId);
-  const activeCount = rules.filter((rule) => rule.active).length;
-  const pausedCount = rules.length - activeCount;
+  const activeRules = rules.filter((rule) => !rule.archived_at);
+  const archivedRules = rules.filter((rule) => !!rule.archived_at);
+  const activeCount = activeRules.filter((rule) => rule.active).length;
+  const pausedCount = activeRules.length - activeCount;
   const summaryText = activeCount > 0
     ? `${pausedCount ? `${pausedCount} paused · ` : ''}Due transactions are added automatically.`
     : pausedCount > 0
@@ -310,8 +537,8 @@ export default function RecurringScreen() {
 
         <FlatList
           style={s.list}
-          contentContainerStyle={rules.length === 0 ? s.emptyList : s.listContent}
-          data={rules}
+          contentContainerStyle={activeRules.length === 0 ? s.emptyList : s.listContent}
+          data={activeRules}
           keyExtractor={(rule) => rule.id}
           showsVerticalScrollIndicator={false}
           refreshing={loading && rules.length > 0}
@@ -353,9 +580,13 @@ export default function RecurringScreen() {
                   <View style={s.emptyIcon}>
                     <Ionicons name="calendar-outline" size={28} color="#5865D9" />
                   </View>
-                  <Text style={s.emptyTitle}>No recurring items yet</Text>
+                  <Text style={s.emptyTitle}>
+                    {archivedRules.length > 0 ? 'No active recurring items' : 'No recurring items yet'}
+                  </Text>
                   <Text style={s.emptyCopy}>
-                    Add a bill, subscription, or regular income to keep your transactions up to date.
+                    {archivedRules.length > 0
+                      ? 'Your completed payment plans are in Archived below.'
+                      : 'Add a bill, subscription, or regular income to keep your transactions up to date.'}
                   </Text>
                   <AnimatedPressable onPress={openNew} style={s.emptyButton} accessibilityRole="button">
                     <Ionicons name="add" size={19} color="#FFFFFF" />
@@ -365,77 +596,17 @@ export default function RecurringScreen() {
               )}
             </View>
           )}
-          renderItem={({ item }) => {
-            const amountValue = convertToCurrency(
-              Number(item.amount),
-              item.accounts?.currency,
-              displayCurrency,
-              cur,
-            );
-            const isIncome = item.kind === 'income';
-            const accountName = item.accounts?.name ?? 'Account unavailable';
-            const categoryName = item.categories?.name ?? 'Uncategorized';
-            return (
-              <View style={[s.ruleCard, !item.active && s.ruleCardPaused]}>
-                <View style={s.ruleTop}>
-                  <View style={[s.kindIcon, isIncome ? s.incomeIcon : s.expenseIcon]}>
-                    <Ionicons
-                      name={isIncome ? 'arrow-down-outline' : 'arrow-up-outline'}
-                      size={19}
-                      color={isIncome ? '#16845A' : '#D45B55'}
-                    />
-                  </View>
-                  <View style={s.ruleHeading}>
-                    <Text style={s.ruleName} numberOfLines={1}>{item.name}</Text>
-                    <Text style={s.ruleSubheading} numberOfLines={1}>
-                      {categoryName} · {item.frequency === 'weekly' ? 'Every week' : 'Every month'}
-                    </Text>
-                  </View>
-                  <Text style={[s.ruleAmount, isIncome ? s.incomeAmount : s.expenseAmount]}>
-                    {isIncome ? '+' : '−'}{formatMoney(amountValue, displayCurrency)}
-                  </Text>
+          renderItem={({ item }) => renderRule(item)}
+          ListFooterComponent={archivedRules.length > 0 ? (
+            <View style={s.archivedSection}>
+              <Text style={s.archivedTitle}>Archived ({archivedRules.length})</Text>
+              {archivedRules.map((item) => (
+                <View key={item.id} style={s.archivedCard}>
+                  {renderRule(item, true)}
                 </View>
-
-                <View style={s.ruleMeta}>
-                  <Ionicons name="wallet-outline" size={15} color="#858CA0" />
-                  <Text style={s.accountName} numberOfLines={1}>{accountName}</Text>
-                  <View style={s.statusBadge}>
-                    <View style={[s.statusDot, item.active ? s.activeDot : s.pausedDot]} />
-                    <Text style={item.active ? s.activeStatus : s.pausedStatus}>
-                      {item.active ? 'Active' : 'Paused'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={s.ruleFooter}>
-                  <View style={s.nextDue}>
-                    <Text style={s.nextDueLabel}>{item.active ? 'NEXT DUE' : 'NEXT DATE'}</Text>
-                    <Text style={s.nextDueDate}>{formatDueDate(item.next_due)}</Text>
-                  </View>
-                  <View style={s.ruleActions}>
-                    <Text style={s.pauseLabel}>{item.active ? 'On' : 'Off'}</Text>
-                    <Switch
-                      value={item.active}
-                      onValueChange={(value) => { void toggle(item, value); }}
-                      disabled={busyRuleId === item.id}
-                      trackColor={{ false: '#D9DDE7', true: '#A8B0F0' }}
-                      thumbColor={item.active ? '#5865D9' : '#FFFFFF'}
-                      accessibilityLabel={`${item.active ? 'Pause' : 'Resume'} ${item.name}`}
-                    />
-                    <Pressable
-                      onPress={() => confirmDelete(item)}
-                      disabled={busyRuleId === item.id}
-                      style={({ pressed }) => [s.deleteButton, pressed && s.pressed]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete ${item.name}`}
-                    >
-                      <Ionicons name="trash-outline" size={18} color="#D45B55" />
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-            );
-          }}
+              ))}
+            </View>
+          ) : undefined}
         />
       </View>
 
@@ -478,7 +649,7 @@ export default function RecurringScreen() {
                   label="Income"
                   icon="arrow-down-outline"
                   active={kind === 'income'}
-                  onPress={() => { setKind('income'); setCategoryId(null); }}
+                  onPress={() => { setKind('income'); setCategoryId(null); setMonthsToPay(''); }}
                 />
               </View>
 
@@ -524,9 +695,30 @@ export default function RecurringScreen() {
                   label="Weekly"
                   icon="repeat-outline"
                   active={frequency === 'weekly'}
-                  onPress={() => setFrequency('weekly')}
+                  onPress={() => { setFrequency('weekly'); setMonthsToPay(''); }}
                 />
               </View>
+
+              {kind === 'expense' && frequency === 'monthly' ? (
+                <>
+                  <Text style={s.formLabel}>Number of months <Text style={s.optional}>(optional)</Text></Text>
+                  <View style={s.inputShell}>
+                    <Ionicons name="calendar-outline" size={18} color="#7C8496" style={s.inputIcon} />
+                    <TextInput
+                      style={s.input}
+                      placeholder="Leave empty to repeat indefinitely"
+                      placeholderTextColor="#AEB6C5"
+                      keyboardType="number-pad"
+                      value={monthsToPay}
+                      onChangeText={setMonthsToPay}
+                      accessibilityLabel="Number of monthly payments"
+                    />
+                  </View>
+                  <Text style={s.helperText}>
+                    The first due date counts as month 1. After the final payment, this item is archived.
+                  </Text>
+                </>
+              ) : null}
 
               <Text style={s.formLabel}>Category <Text style={s.optional}>(optional)</Text></Text>
               <View style={s.choiceWrap}>
@@ -632,6 +824,220 @@ export default function RecurringScreen() {
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+
+      <Modal
+        visible={!!paymentChoiceRule}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (busyRuleId !== paymentChoiceRule?.id) setPaymentChoiceRule(null);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={s.payoffOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            disabled={busyRuleId === paymentChoiceRule?.id}
+            onPress={() => setPaymentChoiceRule(null)}
+          />
+          {paymentChoiceRule ? (
+            <View style={s.paymentChoiceSheet}>
+              <View style={s.sheetHandle} />
+              <View style={s.paymentHeader}>
+                <View style={s.paymentHeaderCopy}>
+                  <Text style={s.modalKicker}>RECURRING PAYMENT</Text>
+                  <Text style={s.payoffTitle}>Record payment</Text>
+                </View>
+                <Pressable
+                  onPress={() => setPaymentChoiceRule(null)}
+                  disabled={busyRuleId === paymentChoiceRule.id}
+                  style={({ pressed }) => [s.closeButton, pressed && s.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close payment options"
+                >
+                  <Ionicons name="close" size={21} color="#525A70" />
+                </Pressable>
+              </View>
+
+              <View style={s.paymentSummary}>
+                <View style={s.paymentSummaryIcon}>
+                  <Ionicons name="receipt-outline" size={20} color="#5865D9" />
+                </View>
+                <View style={s.paymentSummaryCopy}>
+                  <Text style={s.paymentSummaryName} numberOfLines={1}>{paymentChoiceRule.name}</Text>
+                  <Text style={s.paymentSummaryMeta}>
+                    Next due {formatDueDate(paymentChoiceRule.next_due)}
+                  </Text>
+                  {paymentChoiceRule.payment_limit !== null ? (
+                    <Text style={s.paymentSummaryMeta}>
+                      {Math.max(paymentChoiceRule.payment_limit - paymentChoiceRule.payments_made, 0)} installments remaining
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={s.paymentSummaryAmount}>
+                  {formatMoney(
+                    Number(paymentChoiceRule.amount),
+                    paymentChoiceRule.accounts?.currency ?? displayCurrency,
+                  )}
+                </Text>
+              </View>
+
+              <AnimatedPressable
+                onPress={() => { void markPaidEarly(paymentChoiceRule); }}
+                disabled={busyRuleId === paymentChoiceRule.id}
+                style={[s.paymentOption, busyRuleId === paymentChoiceRule.id && s.disabledButton]}
+                accessibilityRole="button"
+                accessibilityLabel="Record this month only"
+              >
+                <View style={[s.paymentOptionIcon, s.monthPaymentIcon]}>
+                  <Ionicons name="calendar-outline" size={20} color="#5865D9" />
+                </View>
+                <View style={s.paymentOptionCopy}>
+                  <Text style={s.paymentOptionTitle}>This month only</Text>
+                  <Text style={s.paymentOptionDescription}>
+                    Record one installment today and continue the schedule.
+                  </Text>
+                </View>
+                {busyRuleId === paymentChoiceRule.id ? (
+                  <ActivityIndicator color="#5865D9" />
+                ) : (
+                  <Ionicons name="chevron-forward" size={19} color="#9AA1B1" />
+                )}
+              </AnimatedPressable>
+
+              {paymentChoiceRule.payment_limit !== null ? (
+                <AnimatedPressable
+                  onPress={() => {
+                    setPaymentChoiceRule(null);
+                    setPayoffRule(paymentChoiceRule);
+                    setPayoffAmount('');
+                  }}
+                  disabled={busyRuleId === paymentChoiceRule.id}
+                  style={s.paymentOption}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pay off in full"
+                >
+                  <View style={[s.paymentOptionIcon, s.fullPaymentIcon]}>
+                    <Ionicons name="checkmark-done-outline" size={21} color="#16845A" />
+                  </View>
+                  <View style={s.paymentOptionCopy}>
+                    <Text style={s.paymentOptionTitle}>Pay off in full</Text>
+                    <Text style={s.paymentOptionDescription}>
+                      Enter the payoff amount and archive the remaining plan.
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={19} color="#9AA1B1" />
+                </AnimatedPressable>
+              ) : null}
+
+              <AnimatedPressable
+                onPress={() => setPaymentChoiceRule(null)}
+                disabled={busyRuleId === paymentChoiceRule.id}
+                style={s.paymentCancel}
+                accessibilityRole="button"
+              >
+                <Text style={s.cancelText}>Cancel</Text>
+              </AnimatedPressable>
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={!!payoffRule}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (busyRuleId !== payoffRule?.id) setPayoffRule(null);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={s.payoffOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            disabled={busyRuleId === payoffRule?.id}
+            onPress={() => setPayoffRule(null)}
+          />
+          <View style={s.payoffSheet}>
+            <View style={s.sheetHandle} />
+            <View style={s.paymentHeader}>
+              <View style={s.paymentHeaderCopy}>
+                <Text style={s.modalKicker}>PAYMENT OPTION</Text>
+                <Text style={s.payoffTitle}>Pay off in full</Text>
+              </View>
+              <Pressable
+                onPress={() => setPayoffRule(null)}
+                disabled={busyRuleId === payoffRule?.id}
+                style={({ pressed }) => [s.closeButton, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Close payoff form"
+              >
+                <Ionicons name="close" size={21} color="#525A70" />
+              </Pressable>
+            </View>
+            {payoffRule ? (
+              <View style={s.paymentSummary}>
+                <View style={[s.paymentSummaryIcon, s.fullPaymentIcon]}>
+                  <Ionicons name="checkmark-done-outline" size={21} color="#16845A" />
+                </View>
+                <View style={s.paymentSummaryCopy}>
+                  <Text style={s.paymentSummaryName} numberOfLines={1}>{payoffRule.name}</Text>
+                  <Text style={s.paymentSummaryMeta}>
+                    {payoffRule.payment_limit === null
+                      ? 'Payment plan'
+                      : `${Math.max(payoffRule.payment_limit - payoffRule.payments_made, 0)} installments remaining`}
+                  </Text>
+                </View>
+                <Text style={s.paymentSummaryAmount}>
+                  {payoffRule.accounts?.currency ?? displayCurrency}
+                </Text>
+              </View>
+            ) : null}
+            <Text style={s.payoffCopy}>
+              Enter the total amount you paid. It will be recorded today and the plan will be archived.
+            </Text>
+            <View style={s.amountShell}>
+              <Text style={s.amountCurrency}>
+                {getCurrencySymbol(payoffRule?.accounts?.currency ?? displayCurrency)}{' '}
+                {payoffRule?.accounts?.currency ?? displayCurrency}
+              </Text>
+              <TextInput
+                style={s.amountInput}
+                placeholder="0.00"
+                placeholderTextColor="#AEB6C5"
+                keyboardType="decimal-pad"
+                value={payoffAmount}
+                onChangeText={setPayoffAmount}
+                accessibilityLabel="Full payoff amount"
+              />
+            </View>
+            <AnimatedPressable
+              onPress={() => { void payOffInFull(); }}
+              disabled={!payoffRule || busyRuleId === payoffRule.id}
+              style={[s.saveButton, busyRuleId === payoffRule?.id && s.disabledButton]}
+              accessibilityRole="button"
+              accessibilityLabel="Save full payoff"
+            >
+              <Ionicons name="checkmark-circle-outline" size={20} color="#FFFFFF" />
+              <Text style={s.saveButtonText}>
+                {busyRuleId === payoffRule?.id ? 'Recording...' : 'Record payoff'}
+              </Text>
+            </AnimatedPressable>
+            <AnimatedPressable
+              onPress={() => setPayoffRule(null)}
+              disabled={busyRuleId === payoffRule?.id}
+              style={s.cancelButton}
+              accessibilityRole="button"
+            >
+              <Text style={s.cancelText}>Cancel</Text>
+            </AnimatedPressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -662,6 +1068,7 @@ const s = StyleSheet.create({
   emptyButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', marginLeft: 6 },
   ruleCard: { backgroundColor: '#FFFFFF', borderColor: '#EAECF2', borderRadius: 17, borderWidth: 1, marginBottom: 12, padding: 15 },
   ruleCardPaused: { backgroundColor: '#FBFBFD' },
+  ruleCardArchived: { backgroundColor: '#FBFBFD' },
   ruleTop: { alignItems: 'center', flexDirection: 'row' },
   kindIcon: { alignItems: 'center', borderRadius: 13, height: 43, justifyContent: 'center', width: 43 },
   expenseIcon: { backgroundColor: '#FDE9E6' },
@@ -680,6 +1087,8 @@ const s = StyleSheet.create({
   pausedDot: { backgroundColor: '#A0A6B6' },
   activeStatus: { color: '#16845A', fontSize: 11, fontWeight: '700' },
   pausedStatus: { color: '#737B8F', fontSize: 11, fontWeight: '700' },
+  archivedDot: { backgroundColor: '#5865D9' },
+  archivedStatus: { color: '#5865D9', fontSize: 11, fontWeight: '700' },
   ruleFooter: { alignItems: 'center', borderTopColor: '#F0F1F5', borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 13, paddingTop: 11 },
   nextDue: { flex: 1 },
   nextDueLabel: { color: '#9299AA', fontSize: 9, fontWeight: '800', letterSpacing: 0.9 },
@@ -687,6 +1096,35 @@ const s = StyleSheet.create({
   ruleActions: { alignItems: 'center', flexDirection: 'row', gap: 6 },
   pauseLabel: { color: '#7C8496', fontSize: 11, fontWeight: '700' },
   deleteButton: { alignItems: 'center', backgroundColor: '#FFF0EF', borderRadius: 10, height: 36, justifyContent: 'center', marginLeft: 4, width: 36 },
+  markPaidButton: { alignItems: 'center', backgroundColor: '#DDF5EA', borderRadius: 12, flexDirection: 'row', justifyContent: 'center', marginTop: 12, minHeight: 43 },
+  markPaidText: { color: '#16845A', fontSize: 13, fontWeight: '800', marginLeft: 6 },
+  paidTodayNotice: { alignItems: 'center', backgroundColor: '#EFF8F3', borderRadius: 12, flexDirection: 'row', justifyContent: 'center', marginTop: 12, minHeight: 43 },
+  paidTodayText: { color: '#16845A', fontSize: 12, fontWeight: '700', marginLeft: 6 },
+  payoffOverlay: { backgroundColor: 'rgba(24, 29, 49, 0.48)', flex: 1, justifyContent: 'flex-end' },
+  paymentChoiceSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 16 },
+  sheetHandle: { alignSelf: 'center', backgroundColor: '#DDE1EC', borderRadius: 3, height: 5, marginBottom: 18, width: 42 },
+  paymentHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
+  paymentHeaderCopy: { flex: 1 },
+  paymentSummary: { alignItems: 'center', backgroundColor: '#F6F7FB', borderColor: '#EAECF2', borderRadius: 15, borderWidth: 1, flexDirection: 'row', marginBottom: 14, padding: 13 },
+  paymentSummaryIcon: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 12, height: 42, justifyContent: 'center', width: 42 },
+  paymentSummaryCopy: { flex: 1, marginLeft: 11 },
+  paymentSummaryName: { color: '#252B40', fontSize: 14, fontWeight: '800' },
+  paymentSummaryMeta: { color: '#7C8496', fontSize: 11, marginTop: 3 },
+  paymentSummaryAmount: { color: '#D45B55', fontSize: 13, fontWeight: '800', marginLeft: 8 },
+  paymentOption: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E4E7EF', borderRadius: 15, borderWidth: 1, flexDirection: 'row', marginTop: 9, minHeight: 76, padding: 12 },
+  paymentOptionIcon: { alignItems: 'center', borderRadius: 12, height: 42, justifyContent: 'center', width: 42 },
+  monthPaymentIcon: { backgroundColor: '#EEF0FF' },
+  fullPaymentIcon: { backgroundColor: '#DDF5EA' },
+  paymentOptionCopy: { flex: 1, marginHorizontal: 11 },
+  paymentOptionTitle: { color: '#29304A', fontSize: 13, fontWeight: '800' },
+  paymentOptionDescription: { color: '#737B8F', fontSize: 11, lineHeight: 16, marginTop: 4 },
+  paymentCancel: { alignItems: 'center', paddingVertical: 14 },
+  payoffSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 12 },
+  payoffTitle: { color: '#20263B', fontSize: 22, fontWeight: '800', marginBottom: 6 },
+  payoffCopy: { color: '#737B8F', fontSize: 13, lineHeight: 19, marginBottom: 12 },
+  archivedSection: { marginTop: 16 },
+  archivedTitle: { color: '#343B53', fontSize: 17, fontWeight: '800', marginBottom: 11 },
+  archivedCard: { marginBottom: 2 },
   pressed: { opacity: 0.75 },
   modalSafeArea: { backgroundColor: '#FFFFFF', flex: 1 },
   modalContent: { flex: 1 },

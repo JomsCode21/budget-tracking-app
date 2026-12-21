@@ -21,7 +21,10 @@ export async function processDueRules(): Promise<RecurringRule[]> {
     let due = r.next_due;
     let guard = 0;
     let includesToday = false;
-    while (due <= today && guard < 366) {
+    const remainingPayments = r.payment_limit === null
+      ? Infinity
+      : Math.max(0, r.payment_limit - r.payments_made);
+    while (due <= today && guard < 366 && rows.length < remainingPayments) {
       rows.push({
         account_id: r.account_id,
         category_id: r.category_id,
@@ -44,7 +47,15 @@ export async function processDueRules(): Promise<RecurringRule[]> {
 
     const updated = await supabase
       .from('recurring_rules')
-      .update({ next_due: due, updated_at: new Date().toISOString() })
+      .update({
+        next_due: due,
+        payments_made: r.payments_made + rows.length,
+        active: rows.length < remainingPayments,
+        archived_at: rows.length >= remainingPayments
+          ? new Date().toISOString()
+          : null,
+        updated_at: new Date().toISOString(),
+      })
       .eq('id', r.id);
     if (updated.error) {
       throw new Error(`Transactions were created, but "${r.name}" could not be rescheduled: ${updated.error.message}`);
@@ -63,4 +74,25 @@ export async function syncRecurring(): Promise<boolean> {
     .is('deleted_at', null);
   if (error) throw new Error(`Could not load recurring items for reminders: ${error.message}`);
   return scheduleReminders((data ?? []) as RecurringRule[], dueTodayRules);
+}
+
+export async function markRecurringPaidEarly(ruleId: string, paidOn: string): Promise<void> {
+  const { error } = await supabase.rpc('mark_recurring_paid_early', {
+    p_rule_id: ruleId,
+    p_paid_on: paidOn,
+  });
+  if (error) throw new Error(`Could not record early payment: ${error.message}`);
+}
+
+export async function markRecurringPaidInFull(
+  ruleId: string,
+  paidOn: string,
+  amount: number,
+): Promise<void> {
+  const { error } = await supabase.rpc('mark_recurring_paid_in_full', {
+    p_rule_id: ruleId,
+    p_paid_on: paidOn,
+    p_payoff_amount: amount,
+  });
+  if (error) throw new Error(`Could not record full payoff: ${error.message}`);
 }

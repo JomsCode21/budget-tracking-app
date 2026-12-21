@@ -52,6 +52,9 @@ export type RecurringRule = {
   frequency: 'weekly' | 'monthly';
   anchor_day: number;
   next_due: string;
+  payment_limit: number | null;
+  payments_made: number;
+  archived_at: string | null;
   active: boolean;
   categories?: { name: string } | null;
   accounts?: { name: string; currency: string } | null;

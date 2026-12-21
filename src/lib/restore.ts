@@ -120,7 +120,35 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
         }
         requireDate(value, 'next_due', table, index);
         if (typeof value.active !== 'boolean') throw new Error(`${table}[${index}] has an invalid active value.`);
-        return pick(value, ['id', 'name', 'account_id', 'category_id', 'kind', 'amount', 'frequency', 'anchor_day', 'next_due', 'active', 'deleted_at', 'created_at', 'updated_at']);
+        if (value.payment_limit !== undefined && value.payment_limit !== null) {
+          requireNumber(value, 'payment_limit', table, index);
+          if (!Number.isInteger(Number(value.payment_limit)) || Number(value.payment_limit) <= 0) {
+            throw new Error(`${table}[${index}] has an invalid payment_limit.`);
+          }
+          if (value.kind !== 'expense' || value.frequency !== 'monthly') {
+            throw new Error(`${table}[${index}] can only limit monthly expenses.`);
+          }
+        }
+        if (value.payments_made !== undefined) {
+          requireNumber(value, 'payments_made', table, index);
+          if (!Number.isInteger(Number(value.payments_made)) || Number(value.payments_made) < 0) {
+            throw new Error(`${table}[${index}] has an invalid payments_made value.`);
+          }
+        }
+        if (value.archived_at !== undefined) requireNullableTimestamp(value, 'archived_at', table, index);
+        if (
+          value.payment_limit !== undefined &&
+          value.payment_limit !== null &&
+          value.payments_made !== undefined &&
+          Number(value.payments_made) > Number(value.payment_limit)
+        ) {
+          throw new Error(`${table}[${index}] has more payments made than its payment limit.`);
+        }
+        return pick(value, [
+          'id', 'name', 'account_id', 'category_id', 'kind', 'amount', 'frequency',
+          'anchor_day', 'next_due', 'payment_limit', 'payments_made', 'archived_at',
+          'active', 'deleted_at', 'created_at', 'updated_at',
+        ]);
       case 'transactions':
         requireString(value, 'id', table, index);
         requireString(value, 'account_id', table, index);
