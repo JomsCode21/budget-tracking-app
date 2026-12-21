@@ -57,6 +57,12 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
   const [date, setDate] = useState(todayLocal());
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [balanceWarning, setBalanceWarning] = useState<{
+    accountName: string;
+    availableBalance: number;
+    expenseAmount: number;
+    currency: string;
+  } | null>(null);
   const [sheetY] = useState(() => new Animated.Value(36));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
 
@@ -99,6 +105,31 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
 
     setBusy(true);
+    if (kind === 'expense') {
+      const { data: balanceRow, error: balanceError } = await supabase
+        .from('account_balances')
+        .select('balance')
+        .eq('account_id', accountId)
+        .maybeSingle();
+      if (balanceError) {
+        setBusy(false);
+        return Alert.alert('Balance check failed', balanceError.message);
+      }
+
+      const selectedAccount = accounts.find((account) => account.id === accountId);
+      const availableBalance = Number(balanceRow?.balance ?? selectedAccount?.opening_balance ?? 0);
+      if (value > availableBalance) {
+        setBusy(false);
+        setBalanceWarning({
+          accountName: selectedAccount?.name ?? 'Selected account',
+          availableBalance,
+          expenseAmount: value,
+          currency: selectedAccount?.currency ?? 'PHP',
+        });
+        return;
+      }
+    }
+
     const { error } = await supabase.from('transactions').insert({
       account_id: accountId,
       category_id: categoryId,
@@ -230,6 +261,43 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
             </ScrollView>
           </SafeAreaView>
         </AnimatedView>
+        {balanceWarning ? (
+          <View style={s.warningOverlay} accessibilityViewIsModal>
+            <View style={s.warningCard}>
+              <View style={s.warningIcon}>
+                <Ionicons name="wallet-outline" size={27} color="#D45B55" />
+              </View>
+              <Text style={s.warningEyebrow}>TRANSACTION NOT SAVED</Text>
+              <Text style={s.warningTitle}>Insufficient balance</Text>
+              <Text style={s.warningMessage}>
+                This expense is more than the available balance in {balanceWarning.accountName}.
+              </Text>
+              <View style={s.warningDetails}>
+                <View style={s.warningDetailRow}>
+                  <Text style={s.warningDetailLabel}>Expense amount</Text>
+                  <Text style={s.warningExpenseAmount}>
+                    {getCurrencySymbol(balanceWarning.currency)}{balanceWarning.expenseAmount.toFixed(2)}
+                  </Text>
+                </View>
+                <View style={s.warningDetailDivider} />
+                <View style={s.warningDetailRow}>
+                  <Text style={s.warningDetailLabel}>Available balance</Text>
+                  <Text style={s.warningBalanceAmount}>
+                    {getCurrencySymbol(balanceWarning.currency)}{balanceWarning.availableBalance.toFixed(2)}
+                  </Text>
+                </View>
+              </View>
+              <AnimatedPressable
+                onPress={() => setBalanceWarning(null)}
+                style={s.warningButton}
+                accessibilityRole="button"
+                accessibilityLabel="Review expense amount"
+              >
+                <Text style={s.warningButtonText}>Review amount</Text>
+              </AnimatedPressable>
+            </View>
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -239,6 +307,20 @@ const s = StyleSheet.create({
   overlay: { backgroundColor: 'rgba(24, 29, 49, 0.48)', flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill },
   sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '94%' },
+  warningOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', backgroundColor: 'rgba(24, 29, 49, 0.58)', justifyContent: 'center', padding: 24, zIndex: 2 },
+  warningCard: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 24, maxWidth: 420, padding: 22, width: '100%' },
+  warningIcon: { alignItems: 'center', backgroundColor: '#FDE5E2', borderRadius: 19, height: 62, justifyContent: 'center', width: 62 },
+  warningEyebrow: { color: '#D45B55', fontSize: 10, fontWeight: '800', letterSpacing: 1.1, marginTop: 16 },
+  warningTitle: { color: '#20263B', fontSize: 22, fontWeight: '800', marginTop: 6, textAlign: 'center' },
+  warningMessage: { color: '#7C8496', fontSize: 14, lineHeight: 20, marginTop: 8, textAlign: 'center' },
+  warningDetails: { alignSelf: 'stretch', backgroundColor: '#F8F9FC', borderColor: '#E4E7EF', borderRadius: 15, borderWidth: 1, marginTop: 18, paddingHorizontal: 14 },
+  warningDetailRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
+  warningDetailLabel: { color: '#697187', fontSize: 13, fontWeight: '600' },
+  warningExpenseAmount: { color: '#D45B55', fontSize: 14, fontWeight: '800' },
+  warningBalanceAmount: { color: '#29304A', fontSize: 14, fontWeight: '800' },
+  warningDetailDivider: { backgroundColor: '#E4E7EF', height: 1 },
+  warningButton: { alignItems: 'center', backgroundColor: '#D45B55', borderRadius: 14, justifyContent: 'center', marginTop: 18, minHeight: 52, paddingHorizontal: 24, width: '100%' },
+  warningButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   box: { padding: 22, paddingBottom: 12 },
   handle: { alignSelf: 'center', backgroundColor: '#DDE1EC', borderRadius: 3, height: 5, marginBottom: 18, width: 42 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
