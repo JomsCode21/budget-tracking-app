@@ -12,6 +12,7 @@ import { CurrencySelector, useDisplayCurrency } from '../components/DisplayCurre
 
 type Row = {
   kind: Kind;
+  transfer_id: string | null;
   amount: number;
   occurred_on: string;
   categories: { name: string } | null;
@@ -56,7 +57,7 @@ export default function ReportsScreen() {
     const [tx, currency] = await Promise.all([
       supabase
         .from('transactions')
-        .select('kind, amount, occurred_on, categories(name), accounts(currency)')
+        .select('kind, transfer_id, amount, occurred_on, categories(name), accounts(currency)')
         .is('deleted_at', null)
         .gte('occurred_on', monthStart(first.y, first.m))
         .lt('occurred_on', monthStart(nx.y, nx.m)),
@@ -76,7 +77,7 @@ export default function ReportsScreen() {
         let income = 0;
         let expense = 0;
         for (const r of rows) {
-          if (!r.occurred_on.startsWith(k)) continue;
+          if (r.transfer_id || !r.occurred_on.startsWith(k)) continue;
           const amount = convertToCurrency(Number(r.amount), r.accounts?.currency, displayCurrency, cur);
           if (r.kind === 'income') income += amount;
           else expense += amount;
@@ -93,7 +94,7 @@ export default function ReportsScreen() {
     const k = key(ym.y, ym.m);
     const map: Record<string, number> = {};
     for (const r of rows) {
-      if (r.kind !== 'expense' || !r.occurred_on.startsWith(k)) continue;
+      if (r.transfer_id || r.kind !== 'expense' || !r.occurred_on.startsWith(k)) continue;
       const name = r.categories?.name ?? 'Uncategorized';
       map[name] = (map[name] ?? 0) + convertToCurrency(Number(r.amount), r.accounts?.currency, displayCurrency, cur);
     }

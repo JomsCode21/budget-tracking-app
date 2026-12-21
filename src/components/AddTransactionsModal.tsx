@@ -49,11 +49,14 @@ function Chip({
 
 export default function AddTransactionModal({ visible, accounts, categories, onClose, onSaved }: Props) {
   const { isDark } = useThemeMode();
-  const [kind, setKind] = useState<Kind>('expense');
+  const [kind, setKind] = useState<Kind | 'transfer'>('expense');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(accounts[0]?.id ?? null);
+  const [transferToAccountId, setTransferToAccountId] = useState<string | null>(
+    accounts.find((account) => account.id !== accounts[0]?.id && account.currency === accounts[0]?.currency)?.id ?? null
+  );
   const [date, setDate] = useState(todayLocal());
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -62,6 +65,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
     availableBalance: number;
     expenseAmount: number;
     currency: string;
+    isTransfer: boolean;
   } | null>(null);
   const [sheetY] = useState(() => new Animated.Value(36));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
@@ -76,7 +80,23 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
     ]).start();
   }, [backdropOpacity, sheetY, visible]);
 
-  const visibleCategories = categories.filter((c) => c.kind === kind);
+  const visibleCategories = kind === 'transfer' ? [] : categories.filter((c) => c.kind === kind);
+  const selectedAccount = accounts.find((account) => account.id === accountId);
+  const transferAccounts = accounts.filter(
+    (account) => account.id !== accountId && account.currency === selectedAccount?.currency
+  );
+
+  function selectSourceAccount(id: string) {
+    setAccountId(id);
+    const source = accounts.find((account) => account.id === id);
+    const currentDestination = accounts.find((account) => account.id === transferToAccountId);
+    const destination = accounts.find(
+      (account) => account.id !== id && account.currency === source?.currency
+    );
+    if (!currentDestination || currentDestination.id === id || currentDestination.currency !== source?.currency) {
+      setTransferToAccountId(destination?.id ?? null);
+    }
+  }
 
   function dateFromInput(value: string) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -102,10 +122,13 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
     const value = Number(amount.replace(',', '.'));
     if (!value || value <= 0) return Alert.alert('Invalid amount', 'Enter an amount greater than 0.');
     if (!accountId) return Alert.alert('Pick an account');
+    if (kind === 'transfer' && !transferAccounts.some((account) => account.id === transferToAccountId)) {
+      return Alert.alert('Pick a destination account', 'Transfers are currently available between accounts in the same currency.');
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
 
     setBusy(true);
-    if (kind === 'expense') {
+    if (kind === 'expense' || kind === 'transfer') {
       const { data: balanceRow, error: balanceError } = await supabase
         .from('account_balances')
         .select('balance')
@@ -116,7 +139,6 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
         return Alert.alert('Balance check failed', balanceError.message);
       }
 
-      const selectedAccount = accounts.find((account) => account.id === accountId);
       const availableBalance = Number(balanceRow?.balance ?? selectedAccount?.opening_balance ?? 0);
       if (value > availableBalance) {
         setBusy(false);
@@ -125,9 +147,25 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
           availableBalance,
           expenseAmount: value,
           currency: selectedAccount?.currency ?? 'PHP',
+          isTransfer: kind === 'transfer',
         });
         return;
       }
+    }
+
+    if (kind === 'transfer') {
+      const { error } = await supabase.rpc('create_account_transfer', {
+        p_from_account_id: accountId,
+        p_to_account_id: transferToAccountId,
+        p_amount: value,
+        p_occurred_on: date,
+        p_note: note.trim() || null,
+      });
+      setBusy(false);
+      if (error) return Alert.alert('Transfer failed', error.message);
+      onSaved();
+      onClose();
+      return;
     }
 
     const { error } = await supabase.from('transactions').insert({
@@ -176,13 +214,18 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                   <Ionicons name="arrow-down-circle-outline" size={21} color={kind === 'income' ? '#16845A' : '#8A91A4'} />
                   <Text style={[s.kindText, kind === 'income' && s.kindTextIncome]}>Income</Text>
                 </AnimatedPressable>
+                <AnimatedPressable onPress={() => { setKind('transfer'); setCategoryId(null); }}
+                  style={[s.kindOption, kind === 'transfer' && s.kindOptionTransfer]}>
+                  <Ionicons name="swap-horizontal-outline" size={21} color={kind === 'transfer' ? '#5865D9' : '#8A91A4'} />
+                  <Text style={[s.kindText, kind === 'transfer' && s.kindTextTransfer]}>Transfer</Text>
+                </AnimatedPressable>
               </View>
 
               <Text style={s.label}>Amount</Text>
               <View style={s.amountShell}>
                 <Text style={s.amountCurrency}>
-                  {getCurrencySymbol(accounts.find((a) => a.id === accountId)?.currency ?? 'PHP')}
-                  {' '}{accounts.find((a) => a.id === accountId)?.currency ?? 'PHP'}
+                  {getCurrencySymbol(selectedAccount?.currency ?? 'PHP')}
+                  {' '}{selectedAccount?.currency ?? 'PHP'}
                 </Text>
                 <TextInput
                   style={s.amountInput}
@@ -196,21 +239,40 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                 />
               </View>
 
-              <Text style={s.label}>Category</Text>
-              <View style={s.wrap}>
-                {visibleCategories.map((c) => (
-                  <Chip key={c.id} label={c.name} active={categoryId === c.id}
-                    icon="pricetag-outline" onPress={() => setCategoryId(c.id)} />
-                ))}
-              </View>
+              {kind !== 'transfer' ? (
+                <>
+                  <Text style={s.label}>Category</Text>
+                  <View style={s.wrap}>
+                    {visibleCategories.map((c) => (
+                      <Chip key={c.id} label={c.name} active={categoryId === c.id}
+                        icon="pricetag-outline" onPress={() => setCategoryId(c.id)} />
+                    ))}
+                  </View>
+                </>
+              ) : null}
 
-              <Text style={s.label}>Account</Text>
+              <Text style={s.label}>{kind === 'transfer' ? 'From account' : 'Account'}</Text>
               <View style={s.wrap}>
                 {accounts.map((a) => (
                   <Chip key={a.id} label={`${a.name} · ${a.currency}`} active={accountId === a.id}
-                    icon="wallet-outline" onPress={() => setAccountId(a.id)} />
+                    icon="wallet-outline" onPress={() => selectSourceAccount(a.id)} />
                 ))}
               </View>
+              {kind === 'transfer' ? (
+                <>
+                  <Text style={s.label}>To account</Text>
+                  <View style={s.wrap}>
+                    {transferAccounts.map((account) => (
+                      <Chip key={account.id} label={`${account.name} · ${account.currency}`}
+                        active={transferToAccountId === account.id} icon="wallet-outline"
+                        onPress={() => setTransferToAccountId(account.id)} />
+                    ))}
+                  </View>
+                  {transferAccounts.length === 0 ? (
+                    <Text style={s.transferHint}>Add another {selectedAccount?.currency ?? ''} account to transfer money.</Text>
+                  ) : null}
+                </>
+              ) : null}
 
               <Text style={s.label}>Date</Text>
               <View style={s.inputShell}>
@@ -253,7 +315,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                 style={[s.saveButton, busy && s.disabledButton]}
                 accessibilityRole="button">
                 <Ionicons name="checkmark-circle-outline" size={20} color="#FFFFFF" />
-                <Text style={s.saveButtonText}>{busy ? 'Saving...' : 'Save transaction'}</Text>
+                <Text style={s.saveButtonText}>{busy ? 'Saving...' : kind === 'transfer' ? 'Save transfer' : 'Save transaction'}</Text>
               </AnimatedPressable>
               <AnimatedPressable onPress={onClose} disabled={busy} style={s.cancelButton} accessibilityRole="button">
                 <Text style={s.cancelText}>Cancel</Text>
@@ -270,11 +332,11 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
               <Text style={s.warningEyebrow}>TRANSACTION NOT SAVED</Text>
               <Text style={s.warningTitle}>Insufficient balance</Text>
               <Text style={s.warningMessage}>
-                This expense is more than the available balance in {balanceWarning.accountName}.
+                {balanceWarning.isTransfer ? 'This transfer is' : 'This expense is'} more than the available balance in {balanceWarning.accountName}.
               </Text>
               <View style={s.warningDetails}>
                 <View style={s.warningDetailRow}>
-                  <Text style={s.warningDetailLabel}>Expense amount</Text>
+                  <Text style={s.warningDetailLabel}>{balanceWarning.isTransfer ? 'Transfer amount' : 'Expense amount'}</Text>
                   <Text style={s.warningExpenseAmount}>
                     {getCurrencySymbol(balanceWarning.currency)}{balanceWarning.expenseAmount.toFixed(2)}
                   </Text>
@@ -291,7 +353,7 @@ export default function AddTransactionModal({ visible, accounts, categories, onC
                 onPress={() => setBalanceWarning(null)}
                 style={s.warningButton}
                 accessibilityRole="button"
-                accessibilityLabel="Review expense amount"
+                accessibilityLabel={`Review ${balanceWarning.isTransfer ? 'transfer' : 'expense'} amount`}
               >
                 <Text style={s.warningButtonText}>Review amount</Text>
               </AnimatedPressable>
@@ -327,13 +389,15 @@ const s = StyleSheet.create({
   eyebrow: { color: '#5865D9', fontSize: 10, fontWeight: '800', letterSpacing: 1.2, marginBottom: 5 },
   title: { color: '#20263B', fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
   closeButton: { alignItems: 'center', backgroundColor: '#F1F2F7', borderRadius: 11, height: 36, justifyContent: 'center', width: 36 },
-  kindToggle: { borderRadius: 15, flexDirection: 'row', gap: 10, marginBottom: 20 },
-  kindOption: { alignItems: 'center', backgroundColor: '#F3F4F8', borderColor: '#E4E7EF', borderRadius: 14, borderWidth: 1, flex: 1, flexDirection: 'row', justifyContent: 'center', minHeight: 58, paddingHorizontal: 12 },
+  kindToggle: { borderRadius: 15, flexDirection: 'row', gap: 6, marginBottom: 20 },
+  kindOption: { alignItems: 'center', backgroundColor: '#F3F4F8', borderColor: '#E4E7EF', borderRadius: 14, borderWidth: 1, flex: 1, flexDirection: 'row', justifyContent: 'center', minHeight: 54, paddingHorizontal: 4 },
   kindOptionExpense: { backgroundColor: '#FDE5E2' },
   kindOptionIncome: { backgroundColor: '#DDF5EA' },
-  kindText: { color: '#697187', fontSize: 16, fontWeight: '800', marginLeft: 8 },
+  kindOptionTransfer: { backgroundColor: '#E9EBFF' },
+  kindText: { color: '#697187', fontSize: 12, fontWeight: '800', marginLeft: 4 },
   kindTextExpense: { color: '#D45B55' },
   kindTextIncome: { color: '#16845A' },
+  kindTextTransfer: { color: '#5865D9' },
   label: { color: '#343B53', fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 4 },
   optional: { color: '#A0A6B6', fontWeight: '500' },
   amountShell: { alignItems: 'center', backgroundColor: '#F8F9FC', borderColor: '#DCE0EB', borderRadius: 15, borderWidth: 1, flexDirection: 'row', marginBottom: 16, minHeight: 68, paddingHorizontal: 16 },
@@ -347,6 +411,7 @@ const s = StyleSheet.create({
   dateDoneButton: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 10, margin: 10, minHeight: 42, justifyContent: 'center' },
   dateDoneText: { color: '#5865D9', fontSize: 14, fontWeight: '800' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 13 },
+  transferHint: { color: '#8A91A4', fontSize: 12, marginBottom: 13, marginTop: -7 },
   chip: { alignItems: 'center', backgroundColor: '#F8F9FC', borderColor: '#E1E4ED', borderRadius: 12, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
   chipActive: { backgroundColor: '#5865D9', borderColor: '#5865D9' },
   chipText: { color: '#697187', fontSize: 13, fontWeight: '700' },

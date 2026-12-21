@@ -5,10 +5,10 @@ Budgetora is a personal finance and work-hours tracker built with Expo, React Na
 ## Features
 
 - Walk new users through setting up an account, tracking transactions, budgeting, and exploring savings tools.
-- Track income and expenses by account, category, and date.
+- Track income and expenses by account, category, and date; transfer money between same-currency accounts without affecting income or expense totals.
 - Review monthly cash flow and spending trends.
 - Set category budgets and monitor spending against them.
-- Create savings goals and record deposits or withdrawals.
+- Create savings goals, record deposits or withdrawals, and archive completed goals for later.
 - Manage cash, bank, and e-wallet accounts.
 - Schedule weekly or monthly recurring transactions.
 - Receive local reminders at 9:00 AM the day before and on each due date (iOS/Android; notification permission required).

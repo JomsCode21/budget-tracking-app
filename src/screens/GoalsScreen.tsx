@@ -42,6 +42,7 @@ export default function GoalsScreen() {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [deletedTarget, setDeletedTarget] = useState<Goal | null>(null);
+  const [updatingGoalId, setUpdatingGoalId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [g, c, currency] = await Promise.all([
@@ -63,6 +64,9 @@ export default function GoalsScreen() {
     for (const c of contribs) map[c.goal_id] = (map[c.goal_id] ?? 0) + Number(c.amount);
     return map;
   }, [contribs]);
+
+  const activeGoals = useMemo(() => goals.filter((goal) => !goal.archived_at), [goals]);
+  const archivedGoals = useMemo(() => goals.filter((goal) => !!goal.archived_at), [goals]);
 
   function openModal(m: ModalState) {
     setName('');
@@ -151,6 +155,95 @@ export default function GoalsScreen() {
     load();
   }
 
+  async function setGoalArchived(goal: Goal, archived: boolean) {
+    setUpdatingGoalId(goal.id);
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from('goals')
+      .update({ archived_at: archived ? now : null, updated_at: now })
+      .eq('id', goal.id);
+    setUpdatingGoalId(null);
+    if (error) return Alert.alert(archived ? 'Archive failed' : 'Restore failed', error.message);
+    load();
+  }
+
+  function renderGoalCard(item: Goal, archived = false) {
+    const saved = savedByGoal[item.id] ?? 0;
+    const target = Number(item.target_amount);
+    const pct = Math.min((saved / target) * 100, 100);
+    const done = saved >= target;
+    const left = item.deadline ? daysLeft(item.deadline) : null;
+    const updating = updatingGoalId === item.id;
+
+    return (
+      <SwipeableDeleteRow onDelete={() => deleteGoal(item)} label="Delete">
+        <View style={s.goalCard}>
+          <View style={s.goalTop}>
+            <View style={[s.goalIcon, done && s.goalIconDone]}>
+              <Ionicons name={done ? 'checkmark' : 'flag-outline'} size={20}
+                color={done ? '#16845A' : '#5865D9'} />
+            </View>
+            <View style={s.goalInfo}>
+              <Text style={s.goalName}>{item.name}</Text>
+              <Text style={[s.goalStatus, done && s.goalStatusDone]}>
+                {archived
+                  ? 'Archived'
+                  : done
+                    ? 'Goal reached!'
+                    : left !== null
+                      ? left >= 0 ? `${left} days left` : `${-left} days overdue`
+                      : 'No deadline'}
+              </Text>
+            </View>
+            <View style={s.goalAmount}>
+              <Text style={s.savedAmount}>{formatMoney(convertFromBase(saved, displayCurrency, cur), displayCurrency)}</Text>
+              <Text style={s.targetAmount}>of {formatMoney(convertFromBase(target, displayCurrency, cur), displayCurrency)}</Text>
+            </View>
+          </View>
+          <View style={s.progressTrack}>
+            <View style={[s.progressFill, { width: `${pct}%`, backgroundColor: done ? '#16845A' : '#5865D9' }]} />
+          </View>
+          <View style={s.goalFooter}>
+            <Text style={s.percentText}>{Math.round(pct)}%</Text>
+            <Text style={s.remainingText}>
+              {done ? 'Completed' : `${formatMoney(convertFromBase(target - saved, displayCurrency, cur), displayCurrency)} to go`}
+            </Text>
+          </View>
+          <View style={s.actions}>
+            {archived ? (
+              <AnimatedPressable onPress={() => setGoalArchived(item, false)}
+                disabled={updating} style={[s.restoreButton, updating && s.disabledButton]}
+                accessibilityRole="button" accessibilityLabel={`Restore ${item.name}`}>
+                <Ionicons name="arrow-undo-outline" size={18} color="#5865D9" />
+                <Text style={s.addButtonText}>{updating ? 'Restoring...' : 'Restore goal'}</Text>
+              </AnimatedPressable>
+            ) : done ? (
+              <AnimatedPressable onPress={() => setGoalArchived(item, true)}
+                disabled={updating} style={[s.archiveButton, updating && s.disabledButton]}
+                accessibilityRole="button" accessibilityLabel={`Archive ${item.name}`}>
+                <Ionicons name="archive-outline" size={18} color="#16845A" />
+                <Text style={s.archiveButtonText}>{updating ? 'Archiving...' : 'Archive goal'}</Text>
+              </AnimatedPressable>
+            ) : (
+              <>
+                <AnimatedPressable onPress={() => openModal({ mode: 'add', goal: item })}
+                  style={s.addButton} accessibilityRole="button">
+                  <Ionicons name="add" size={18} color="#5865D9" />
+                  <Text style={s.addButtonText}>Add money</Text>
+                </AnimatedPressable>
+                <AnimatedPressable onPress={() => openModal({ mode: 'withdraw', goal: item })}
+                  style={s.withdrawButton} accessibilityRole="button">
+                  <Ionicons name="remove" size={18} color="#697187" />
+                  <Text style={s.withdrawButtonText}>Withdraw</Text>
+                </AnimatedPressable>
+              </>
+            )}
+          </View>
+        </View>
+      </SwipeableDeleteRow>
+    );
+  }
+
   return (
     <SafeAreaView style={s.safeArea} edges={['top']}>
       <View style={s.box}>
@@ -178,7 +271,7 @@ export default function GoalsScreen() {
           </View>
           <View style={s.summaryGoalCount}>
             <Ionicons name="flag-outline" size={16} color="#5865D9" />
-            <Text style={s.summaryGoalCountText}>{goals.length} {goals.length === 1 ? 'goal' : 'goals'}</Text>
+            <Text style={s.summaryGoalCountText}>{activeGoals.length} active</Text>
           </View>
         </View>
 
@@ -189,14 +282,14 @@ export default function GoalsScreen() {
 
         <FlatList
           style={s.list}
-          contentContainerStyle={goals.length === 0 ? s.emptyList : s.listContent}
+          contentContainerStyle={activeGoals.length === 0 ? s.emptyList : s.listContent}
           showsVerticalScrollIndicator={false}
-          data={goals}
+          data={activeGoals}
           keyExtractor={(g) => g.id}
           ListEmptyComponent={
             <View style={s.emptyState}>
               <View style={s.emptyIcon}><Ionicons name="flag-outline" size={27} color="#5865D9" /></View>
-              <Text style={s.emptyTitle}>Set your first goal</Text>
+              <Text style={s.emptyTitle}>{archivedGoals.length ? 'No active goals' : 'Set your first goal'}</Text>
               <Text style={s.emptyText}>Create a savings target and track every contribution in one place.</Text>
               <AnimatedPressable onPress={() => openModal({ mode: 'new' })} style={s.emptyAction}
                 accessibilityRole="button">
@@ -204,60 +297,17 @@ export default function GoalsScreen() {
               </AnimatedPressable>
             </View>
           }
-          renderItem={({ item }) => {
-            const saved = savedByGoal[item.id] ?? 0;
-            const target = Number(item.target_amount);
-            const pct = Math.min((saved / target) * 100, 100);
-            const done = saved >= target;
-            const left = item.deadline ? daysLeft(item.deadline) : null;
-            return (
-              <SwipeableDeleteRow onDelete={() => deleteGoal(item)} label="Delete">
-                <View style={s.goalCard}>
-                  <View style={s.goalTop}>
-                    <View style={[s.goalIcon, done && s.goalIconDone]}>
-                      <Ionicons name={done ? 'checkmark' : 'flag-outline'} size={20}
-                        color={done ? '#16845A' : '#5865D9'} />
-                    </View>
-                    <View style={s.goalInfo}>
-                      <Text style={s.goalName}>{item.name}</Text>
-                      <Text style={[s.goalStatus, done && s.goalStatusDone]}>
-                        {done
-                          ? 'Goal reached!'
-                          : left !== null
-                            ? left >= 0 ? `${left} days left` : `${-left} days overdue`
-                            : 'No deadline'}
-                      </Text>
-                    </View>
-                    <View style={s.goalAmount}>
-                      <Text style={s.savedAmount}>{formatMoney(convertFromBase(saved, displayCurrency, cur), displayCurrency)}</Text>
-                      <Text style={s.targetAmount}>of {formatMoney(convertFromBase(target, displayCurrency, cur), displayCurrency)}</Text>
-                    </View>
-                  </View>
-                  <View style={s.progressTrack}>
-                    <View style={[s.progressFill, { width: `${pct}%`, backgroundColor: done ? '#16845A' : '#5865D9' }]} />
-                  </View>
-                  <View style={s.goalFooter}>
-                    <Text style={s.percentText}>{Math.round(pct)}%</Text>
-                    <Text style={s.remainingText}>
-                      {done ? 'Completed' : `${formatMoney(convertFromBase(target - saved, displayCurrency, cur), displayCurrency)} to go`}
-                    </Text>
-                  </View>
-                  <View style={s.actions}>
-                    <AnimatedPressable onPress={() => openModal({ mode: 'add', goal: item })}
-                      style={s.addButton} accessibilityRole="button">
-                      <Ionicons name="add" size={18} color="#5865D9" />
-                      <Text style={s.addButtonText}>Add money</Text>
-                    </AnimatedPressable>
-                    <AnimatedPressable onPress={() => openModal({ mode: 'withdraw', goal: item })}
-                      style={s.withdrawButton} accessibilityRole="button">
-                      <Ionicons name="remove" size={18} color="#697187" />
-                      <Text style={s.withdrawButtonText}>Withdraw</Text>
-                    </AnimatedPressable>
-                  </View>
+          renderItem={({ item }) => renderGoalCard(item)}
+          ListFooterComponent={archivedGoals.length > 0 ? (
+            <View style={s.archivedSection}>
+              <Text style={s.archivedTitle}>Archived goals ({archivedGoals.length})</Text>
+              {archivedGoals.map((goal) => (
+                <View key={goal.id} style={s.archivedCard}>
+                  {renderGoalCard(goal, true)}
                 </View>
-              </SwipeableDeleteRow>
-            );
-          }}
+              ))}
+            </View>
+          ) : undefined}
         />
       </View>
 
@@ -360,8 +410,14 @@ const s = StyleSheet.create({
   percentText: { color: '#5865D9', fontSize: 12, fontWeight: '800' },
   remainingText: { color: '#8A91A4', fontSize: 11 },
   actions: { alignItems: 'stretch', flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 14, width: '100%' },
+  archivedSection: { marginTop: 20 },
+  archivedTitle: { color: '#29304A', fontSize: 18, fontWeight: '800', marginBottom: 10 },
+  archivedCard: { marginBottom: 10 },
   addButton: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 12, flex: 1, flexBasis: 0, flexDirection: 'row', justifyContent: 'center', minHeight: 48, paddingHorizontal: 10 },
   addButtonText: { color: '#5865D9', fontSize: 13, fontWeight: '800', marginLeft: 5 },
+  archiveButton: { alignItems: 'center', backgroundColor: '#DDF5EA', borderRadius: 12, flex: 1, flexBasis: 0, flexDirection: 'row', justifyContent: 'center', minHeight: 48, paddingHorizontal: 10 },
+  archiveButtonText: { color: '#16845A', fontSize: 13, fontWeight: '800', marginLeft: 5 },
+  restoreButton: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 12, flex: 1, flexBasis: 0, flexDirection: 'row', justifyContent: 'center', minHeight: 48, paddingHorizontal: 10 },
   withdrawButton: { alignItems: 'center', backgroundColor: '#F4F5F8', borderRadius: 12, flex: 1, flexBasis: 0, flexDirection: 'row', justifyContent: 'center', minHeight: 48, paddingHorizontal: 10 },
   withdrawButtonText: { color: '#697187', fontSize: 13, fontWeight: '800', marginLeft: 5 },
   overlay: { backgroundColor: 'rgba(24, 29, 49, 0.48)', flex: 1, justifyContent: 'flex-end' },

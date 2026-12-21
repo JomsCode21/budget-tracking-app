@@ -125,11 +125,12 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
         requireString(value, 'id', table, index);
         requireString(value, 'account_id', table, index);
         requireNullableString(value, 'category_id', table, index);
+        if (value.transfer_id !== undefined) requireNullableString(value, 'transfer_id', table, index);
         if (value.kind !== 'income' && value.kind !== 'expense') throw new Error(`${table}[${index}] has an invalid kind.`);
         requireNumber(value, 'amount', table, index);
         requireNullableString(value, 'note', table, index);
         requireDate(value, 'occurred_on', table, index);
-        return pick(value, ['id', 'account_id', 'category_id', 'kind', 'amount', 'note', 'occurred_on', 'recurring_rule_id', 'deleted_at', 'created_at', 'updated_at']);
+        return pick(value, ['id', 'account_id', 'category_id', 'kind', 'amount', 'note', 'occurred_on', 'recurring_rule_id', 'transfer_id', 'deleted_at', 'created_at', 'updated_at']);
       case 'budgets':
         requireString(value, 'category_id', table, index);
         requireDate(value, 'month', table, index);
@@ -142,7 +143,8 @@ function validateAndSanitize(table: string, rows: unknown[]): RecordValue[] {
         requireNumber(value, 'target_amount', table, index);
         requireNullableString(value, 'deadline', table, index);
         requireDate(value, 'deadline', table, index, true);
-        return pick(value, ['id', 'name', 'target_amount', 'deadline', 'deleted_at', 'created_at', 'updated_at']);
+        if (value.archived_at !== undefined) requireNullableTimestamp(value, 'archived_at', table, index);
+        return pick(value, ['id', 'name', 'target_amount', 'deadline', 'archived_at', 'deleted_at', 'created_at', 'updated_at']);
       case 'goal_contributions':
         requireString(value, 'id', table, index);
         requireString(value, 'goal_id', table, index);

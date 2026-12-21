@@ -102,7 +102,7 @@ export async function exportTransactionsCsv() {
       if (!validIsoDate(r.occurred_on)) {
         throw new Error('The export contains an invalid transaction date.');
       }
-      if (r.kind !== 'income' && r.kind !== 'expense') {
+      if (!r.transfer_id && r.kind !== 'income' && r.kind !== 'expense') {
         throw new Error('The export contains an invalid transaction type.');
       }
       exportAmount(r.amount);
@@ -112,20 +112,75 @@ export async function exportTransactionsCsv() {
 
   const header = ['Date', 'Type', 'Amount', 'Currency', 'Account', 'Category', 'Note'];
   const lines = [header.join(',')];
+  const transferGroups = new Map<string, any[]>();
+  const exportRows: {
+    date: string;
+    type: string;
+    amount: unknown;
+    currency: unknown;
+    account: unknown;
+    category: unknown;
+    note: unknown;
+  }[] = [];
+
   for (const r of active) {
+    if (!r.transfer_id) {
+      exportRows.push({
+        date: r.occurred_on,
+        type: r.kind,
+        amount: r.amount,
+        currency: r.accounts?.currency,
+        account: r.accounts?.name,
+        category: r.categories?.name,
+        note: r.note,
+      });
+      continue;
+    }
+    const group = transferGroups.get(r.transfer_id) ?? [];
+    group.push(r);
+    transferGroups.set(r.transfer_id, group);
+  }
+
+  for (const [transferId, group] of transferGroups) {
+    const source = group.find((r) => r.kind === 'expense');
+    const destination = group.find((r) => r.kind === 'income');
+    if (
+      group.length !== 2 ||
+      !source ||
+      !destination ||
+      source.account_id === destination.account_id ||
+      Number(source.amount) !== Number(destination.amount) ||
+      source.occurred_on !== destination.occurred_on ||
+      source.accounts?.currency !== destination.accounts?.currency
+    ) {
+      throw new Error(`Transfer ${transferId} is incomplete or inconsistent and could not be exported.`);
+    }
+    exportRows.push({
+      date: source.occurred_on,
+      type: 'transfer',
+      amount: source.amount,
+      currency: source.accounts?.currency,
+      account: `${source.accounts?.name ?? 'Unknown account'} → ${destination.accounts?.name ?? 'Unknown account'}`,
+      category: '',
+      note: source.note,
+    });
+  }
+
+  exportRows.sort((a, b) => b.date.localeCompare(a.date));
+  for (const r of exportRows) {
     lines.push([
-      r.occurred_on,
-      csvText(r.kind),
+      r.date,
+      csvText(r.type),
       exportAmount(r.amount),
-      csvText(r.accounts?.currency),
-      csvText(r.accounts?.name),
-      csvText(r.categories?.name),
+      csvText(r.currency),
+      csvText(r.account),
+      csvText(r.category),
       csvText(r.note),
     ].join(','));
   }
   // leading BOM so Excel reads the file as UTF-8
   await shareFile(`transactions-${todayLocal()}.csv`, '\uFEFF' + lines.join('\n'), 'text/csv');
-  return active.length;
+  return exportRows.length;
 }
 
 export async function exportDtrCsv(

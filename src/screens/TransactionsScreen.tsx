@@ -74,12 +74,16 @@ export default function TransactionsScreen() {
     let income = 0;
     let expense = 0;
     for (const t of transactions) {
+      if (t.transfer_id) continue;
       const v = convertToCurrency(Number(t.amount), t.accounts?.currency, displayCurrency, cur);
       if (t.kind === 'income') income += v;
       else expense += v;
     }
     return { income, expense, net: income - expense };
   }, [transactions, cur, displayCurrency]);
+  const visibleTransactions = transactions.filter((transaction) =>
+    !transaction.transfer_id || transaction.kind === 'expense'
+  );
 
   function openAdd() {
     if (accounts.length === 0) {
@@ -95,13 +99,19 @@ export default function TransactionsScreen() {
   }
 
   async function deleteTransaction(target: Transaction) {
-    setTransactions((current) => current.filter((item) => item.id !== target.id));
+    setTransactions((current) => current.filter((item) =>
+      target.transfer_id ? item.transfer_id !== target.transfer_id : item.id !== target.id
+    ));
     setDeletedTarget(target);
     const now = new Date().toISOString();
-    const { error } = await supabase
+    let query = supabase
       .from('transactions')
       .update({ deleted_at: now, updated_at: now })
-      .eq('id', target.id);
+      .is('deleted_at', null);
+    query = target.transfer_id
+      ? query.eq('transfer_id', target.transfer_id)
+      : query.eq('id', target.id);
+    const { error } = await query;
     if (error) {
       setDeletedTarget(null);
       load();
@@ -113,10 +123,13 @@ export default function TransactionsScreen() {
     if (!deletedTarget) return;
     const target = deletedTarget;
     setDeletedTarget(null);
-    const { error } = await supabase
+    let query = supabase
       .from('transactions')
-      .update({ deleted_at: null, updated_at: new Date().toISOString() })
-      .eq('id', target.id);
+      .update({ deleted_at: null, updated_at: new Date().toISOString() });
+    query = target.transfer_id
+      ? query.eq('transfer_id', target.transfer_id)
+      : query.eq('id', target.id);
+    const { error } = await query;
     if (error) {
       Alert.alert('Could not undo', error.message);
       return;
@@ -132,7 +145,7 @@ export default function TransactionsScreen() {
             <Text style={s.kicker}>YOUR MONEY ACTIVITY</Text>
             <Text style={s.title}>Transactions</Text>
           </View>
-          <AnimatedPressable onPress={openAdd} style={s.headerAction} accessibilityRole="button" accessibilityLabel="Add transaction">
+          <AnimatedPressable onPress={openAdd} style={s.headerAction} accessibilityRole="button" accessibilityLabel="Add transaction or transfer">
             <Ionicons name="add" size={25} color="#FFFFFF" />
           </AnimatedPressable>
         </View>
@@ -224,7 +237,7 @@ export default function TransactionsScreen() {
 
         <AnimatedPressable onPress={openAdd} style={s.addButton} accessibilityRole="button">
           <Ionicons name="add-circle-outline" size={21} color="#FFFFFF" />
-          <Text style={s.addButtonText}>Add transaction</Text>
+          <Text style={s.addButtonText}>Add transaction or transfer</Text>
         </AnimatedPressable>
 
         <View style={s.listHeader}>
@@ -232,7 +245,7 @@ export default function TransactionsScreen() {
           {initialLoading ? (
             <View style={[s.skeletonBar, s.skeletonCount]} />
           ) : (
-            <Text style={s.count}>{transactions.length} {transactions.length === 1 ? 'entry' : 'entries'}</Text>
+            <Text style={s.count}>{visibleTransactions.length} {visibleTransactions.length === 1 ? 'entry' : 'entries'}</Text>
           )}
         </View>
 
@@ -255,30 +268,40 @@ export default function TransactionsScreen() {
         ) : (
           <FlatList
             style={s.list}
-            contentContainerStyle={transactions.length === 0 ? s.emptyList : undefined}
-            data={transactions}
+            contentContainerStyle={visibleTransactions.length === 0 ? s.emptyList : undefined}
+            data={visibleTransactions}
             keyExtractor={(t) => t.id}
             renderItem={({ item }) => {
+              const isTransfer = Boolean(item.transfer_id);
               const isIncome = item.kind === 'income';
+              const destination = isTransfer
+                ? transactions.find((transaction) =>
+                  transaction.transfer_id === item.transfer_id && transaction.kind === 'income'
+                )
+                : undefined;
               return (
                 <SwipeableDeleteRow onDelete={() => deleteTransaction(item)} label="Delete">
                   <Pressable accessibilityRole="button"
-                    accessibilityLabel={`${item.categories?.name ?? 'Uncategorized'}, ${isIncome ? 'income' : 'expense'}`}>
+                    accessibilityLabel={isTransfer
+                      ? `Transfer from ${item.accounts?.name ?? 'unknown account'} to ${destination?.accounts?.name ?? 'unknown account'}`
+                      : `${item.categories?.name ?? 'Uncategorized'}, ${isIncome ? 'income' : 'expense'}`}>
                     <View style={s.item}>
-                    <View style={[s.categoryIcon, isIncome ? s.incomeIcon : s.expenseIcon]}>
-                      <Ionicons name={isIncome ? 'arrow-down' : 'arrow-up'} size={18}
-                        color={isIncome ? '#16845A' : '#D45B55'} />
+                    <View style={[s.categoryIcon, isTransfer ? s.transferIcon : isIncome ? s.incomeIcon : s.expenseIcon]}>
+                      <Ionicons name={isTransfer ? 'swap-horizontal' : isIncome ? 'arrow-down' : 'arrow-up'} size={18}
+                        color={isTransfer ? '#5865D9' : isIncome ? '#16845A' : '#D45B55'} />
                     </View>
                     <View style={s.itemInfo}>
-                      <Text style={s.itemTitle}>{item.categories?.name ?? 'Uncategorized'}</Text>
+                      <Text style={s.itemTitle}>{isTransfer ? 'Transfer' : item.categories?.name ?? 'Uncategorized'}</Text>
                       <Text style={s.sub} numberOfLines={1}>
-                        {item.accounts?.name ?? 'Unknown account'} · {item.occurred_on}
+                        {isTransfer
+                          ? `${item.accounts?.name ?? 'Unknown account'} → ${destination?.accounts?.name ?? 'Unknown account'} · ${item.occurred_on}`
+                          : `${item.accounts?.name ?? 'Unknown account'} · ${item.occurred_on}`}
                       </Text>
                       {item.note ? <Text style={s.note} numberOfLines={1}>{item.note}</Text> : null}
                     </View>
                     <View style={s.amountBlock}>
-                      <Text style={[s.amount, isIncome ? s.incomeText : s.expenseText]}>
-                        {isIncome ? '+' : '-'}{formatMoney(
+                      <Text style={[s.amount, isTransfer ? s.transferText : isIncome ? s.incomeText : s.expenseText]}>
+                        {isTransfer ? '' : isIncome ? '+' : '-'}{formatMoney(
                           convertToCurrency(Number(item.amount), item.accounts?.currency, displayCurrency, cur),
                           displayCurrency,
                         )}
@@ -294,7 +317,7 @@ export default function TransactionsScreen() {
               <View style={s.emptyState}>
                 <View style={s.emptyIcon}><Ionicons name="receipt-outline" size={26} color="#5865D9" /></View>
                 <Text style={s.emptyTitle}>No transactions yet</Text>
-                <Text style={s.emptyText}>Add your first expense or income to start seeing your money story here.</Text>
+                <Text style={s.emptyText}>Add your first expense, income, or transfer to start seeing your money story here.</Text>
                 <AnimatedPressable onPress={openAdd} style={s.emptyAction} accessibilityRole="button">
                   <Text style={s.emptyActionText}>Add your first transaction</Text>
                 </AnimatedPressable>
@@ -316,7 +339,7 @@ export default function TransactionsScreen() {
       <UndoToast
         visible={deletedTarget !== null}
         message={deletedTarget
-          ? `${deletedTarget.categories?.name ?? 'Transaction'} deleted`
+          ? deletedTarget.transfer_id ? 'Transfer deleted' : `${deletedTarget.categories?.name ?? 'Transaction'} deleted`
           : 'Transaction deleted'}
         onUndo={undoDeleteTransaction}
         onDismiss={() => setDeletedTarget(null)}
@@ -407,9 +430,11 @@ const s = StyleSheet.create({
   totalIcon: { alignItems: 'center', borderRadius: 10, height: 30, justifyContent: 'center', marginRight: 9, width: 30 },
   incomeIcon: { backgroundColor: '#DDF5EA' },
   expenseIcon: { backgroundColor: '#FDE5E2' },
+  transferIcon: { backgroundColor: '#E9EBFF' },
   num: { fontSize: 16, fontWeight: '800', marginTop: 2 },
   incomeText: { color: '#16845A' },
   expenseText: { color: '#D45B55' },
+  transferText: { color: '#5865D9' },
   sub: { color: '#AEB6D4', fontSize: 12 },
   monthSelector: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8EAF1', borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 14, padding: 8 },
   monthButton: { alignItems: 'center', backgroundColor: '#EEF0FF', borderRadius: 10, height: 38, justifyContent: 'center', width: 38 },

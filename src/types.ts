@@ -17,6 +17,7 @@ export type Category = {
 export type Transaction = {
   id: string;
   account_id: string;
+  transfer_id?: string | null;
   category_id: string | null;
   kind: Kind;
   amount: number;
@@ -38,6 +39,7 @@ export type Goal = {
   name: string;
   target_amount: number;
   deadline: string | null;
+  archived_at: string | null;
 }
 
 export type RecurringRule = {
